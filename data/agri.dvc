@@ -1,0 +1,6 @@
+outs:
+- md5: 22690ad32150c00e50b7eb24eef0217e.dir
+  size: 2135015
+  nfiles: 75
+  hash: md5
+  path: agri

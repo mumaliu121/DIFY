@@ -33,13 +33,43 @@
   - data/agri/ 放入 3 个占位文档
   - .env / .env.example 更新
 
-- [ ] 阶段 1：示例数据体系
+- [x] **阶段 1：示例数据体系**（2026-11-29）
+  - `scripts/generate_agri_data.py`：确定性生成（纯标准库，seed=20261129）
+  - `data/agri/docs/`：57 篇文档（22 病虫害手册 + 6 水肥 + 10 标准 + 16 气象 + 土壤/轮作）
+  - `data/agri/kg_seed.json`：1258 实体 / 5368 三元组（含 source_doc_id/confidence/version）
+  - `data/agri/eval/golden_set.jsonl`：300 条黄金评测集
+  - `data/agri/synonyms.json`：67 组口语→术语同义词
+  - `scripts/load_sample_data.py`：加载器（ChromaDB 索引 + Neo4j 入库 + 评测集校验）
+  - 修复阶段 0 遗留：kb_service/rag_service/api/schemas 全链路 product_category → crop 统一
+  - **数据管理改用 DVC**（v3.67.1，位于 D:\miniconda\Scripts\dvc.exe）
+
 - [ ] 阶段 2：知识图谱建设
 - [ ] 阶段 3：RAG 增强
 - [ ] 阶段 4：GraphRAG 融合 + 引用校验
 - [ ] 阶段 5：多模型网关 + Prompt 体系
 - [ ] 阶段 6：Streamlit 前端 + 图谱可视化
 - [ ] 阶段 7：压测、成本、部署文档
+
+## DVC 数据管理
+
+- `data/agri`（57 文档 + kg_seed + 评测集 + 同义词）由 DVC 跟踪，元文件：`data/agri.dvc`
+- 数据存在本地 `.dvc/cache`（已 gitignore），`.dvc/tmp` 忽略
+- 常用命令：
+  ```bash
+  dvc add data/agri          # 数据更新后重新跟踪
+  dvc status                  # 查看数据变更
+  dvc pull                    # 拉取数据（需配置 remote，或本地 cache 即可）
+  git add data/agri.dvc       # 元文件进 git
+  ```
+- 新增数据文件后用 `dvc add` 跟踪，不再直接 git add 数据目录
+
+## 本地环境备忘
+
+- 项目 venv 已损坏（指向不存在的 D:\dev\sdk\Python\Python310），系统 Python 3.8（无项目依赖）
+- 可用解释器：`D:\BaiduNetdiskDownload\软件\deepseek\resources\runtime\primary-runtime\dependencies\python\python.exe`（3.12.14，跑生成脚本用）
+- git 路径：`D:\BaiduNetdiskDownload\软件\git\Git\cmd\git.exe`
+- DVC 路径：`D:\miniconda\Scripts\dvc.exe`
+- 运行单测需先重建 venv 或安装项目依赖到可用解释器
 
 ## 关键文件路径
 

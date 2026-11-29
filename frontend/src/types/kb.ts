@@ -7,7 +7,9 @@ export interface DocumentItem {
   file_size: number;
   chunk_count: number;
   status: "processing" | "indexed" | "failed";
-  product_category: string | null;
+  crop: string | null;
+  growth_stage: string | null;
+  doc_type: string | null;
   created_at: string;
 }
 

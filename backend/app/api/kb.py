@@ -69,7 +69,9 @@ async def list_docs(
 async def upload_document(
     background_tasks: BackgroundTasks,
     file: UploadFile = File(...),
-    product_category: Optional[str] = Form(None),
+    crop: Optional[str] = Form(None),
+    growth_stage: Optional[str] = Form(None),
+    doc_type: Optional[str] = Form(None),
     current_user: User = Depends(get_admin_user),
     db: AsyncSession = Depends(get_db),
 ):
@@ -82,7 +84,9 @@ async def upload_document(
         filename=saved_filename,
         file_type=os.path.splitext(file.filename or "")[1].lower().lstrip("."),
         file_size=os.path.getsize(file_path),
-        product_category=product_category,
+        crop=crop,
+        growth_stage=growth_stage,
+        doc_type=doc_type,
         uploaded_by=current_user.id,
         status="processing",
     )
@@ -95,7 +99,9 @@ async def upload_document(
         _background_ingest,
         file_path=file_path,
         filename=saved_filename,
-        product_category=product_category,
+        crop=crop,
+        growth_stage=growth_stage,
+        doc_type=doc_type,
         kb_doc_id=kb_doc.id,
     )
 
@@ -106,17 +112,29 @@ async def upload_document(
         file_size=kb_doc.file_size,
         chunk_count=0,
         status="processing",
-        product_category=kb_doc.product_category,
+        crop=kb_doc.crop,
+        growth_stage=kb_doc.growth_stage,
+        doc_type=kb_doc.doc_type,
         created_at=kb_doc.created_at,
     )
 
 
-async def _background_ingest(file_path: str, filename: str, product_category: Optional[str], kb_doc_id: int):
+async def _background_ingest(
+    file_path: str,
+    filename: str,
+    crop: Optional[str],
+    kb_doc_id: int,
+    growth_stage: Optional[str] = None,
+    doc_type: Optional[str] = None,
+):
     """后台任务：文档向量化摄入"""
     from app.database import async_session_factory
     async with async_session_factory() as db:
         try:
-            await ingest_document(file_path, filename, product_category, kb_doc_id, db)
+            await ingest_document(
+                file_path, filename, crop, kb_doc_id, db,
+                growth_stage=growth_stage, doc_type=doc_type,
+            )
             await db.commit()
             print(f"[Ingest] 文档 {filename} 摄入成功")
         except Exception as e:
@@ -171,8 +189,8 @@ async def kb_search(
     top_k: int = Query(5, ge=1, le=20),
     current_user: User = Depends(get_admin_user),
 ):
-    """直接语义搜索知识库（调试用）"""
-    docs = await retrieve_similar_chunks(q, top_k=top_k, product_category=category)
+    """直接语义搜索知识库（调试用），category 匹配 crop"""
+    docs = await retrieve_similar_chunks(q, top_k=top_k, crop=category)
     results = [
         KBSearchResult(
             chunk_text=doc.page_content[:500],

@@ -5,7 +5,9 @@ export interface SourceItem {
   chunk_text: string;
   similarity_score: number;
   chunk_index: number;
-  product_category: string | null;
+  crop: string | null;
+  growth_stage: string | null;
+  doc_id: string | null;
 }
 
 export interface MessageItem {

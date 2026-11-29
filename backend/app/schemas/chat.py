@@ -14,7 +14,9 @@ class SourceItem(BaseModel):
     chunk_text: str
     similarity_score: float
     chunk_index: int
-    product_category: Optional[str] = None
+    crop: Optional[str] = None
+    growth_stage: Optional[str] = None
+    doc_id: Optional[str] = None
 
 
 class MessageItem(BaseModel):

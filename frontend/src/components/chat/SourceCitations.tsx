@@ -26,9 +26,9 @@ const SourceCitations: React.FC<SourceCitationsProps> = ({ sources }) => {
         <Tag color="blue" style={{ fontSize: 11 }}>
           <PercentageOutlined /> {(source.similarity_score * 100).toFixed(1)}%
         </Tag>
-        {source.product_category && (
+        {source.crop && (
           <Tag color="green" style={{ fontSize: 11 }}>
-            {source.product_category}
+            {source.crop}
           </Tag>
         )}
       </Space>

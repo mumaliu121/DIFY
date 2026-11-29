@@ -21,12 +21,20 @@ export async function listDocuments(
 
 export async function uploadDocument(
   file: File,
-  productCategory?: string
+  crop?: string,
+  growthStage?: string,
+  docType?: string
 ): Promise<DocumentItem> {
   const formData = new FormData();
   formData.append("file", file);
-  if (productCategory) {
-    formData.append("product_category", productCategory);
+  if (crop) {
+    formData.append("crop", crop);
+  }
+  if (growthStage) {
+    formData.append("growth_stage", growthStage);
+  }
+  if (docType) {
+    formData.append("doc_type", docType);
   }
   const resp = await apiClient.post<DocumentItem>("/kb/documents/upload", formData, {
     headers: { "Content-Type": "multipart/form-data" },

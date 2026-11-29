@@ -11,7 +11,9 @@ class DocumentItem(BaseModel):
     file_size: int
     chunk_count: int
     status: str
-    product_category: Optional[str] = None
+    crop: Optional[str] = None
+    growth_stage: Optional[str] = None
+    doc_type: Optional[str] = None
     created_at: str
 
     class Config:

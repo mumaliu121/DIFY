@@ -18,8 +18,10 @@ frontend_streamlit/.streamlit/
 backend/data/
 !backend/data/.gitkeep
 neo4j-data/
-data/agri/kg_seed.json
-data/agri/eval/
+
+# DVC — 数据文件由 DVC 管理（*.dvc 元文件进 git，数据存本地 .dvc/cache）
+.dvc/cache
+.dvc/tmp
 
 # Environment
 .env
@@ -38,3 +40,6 @@ Desktop.ini
 
 # Docker volumes
 neo4j-data/
+
+# 本地截图
+截图/

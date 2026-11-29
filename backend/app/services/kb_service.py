@@ -22,12 +22,12 @@ async def list_documents(
     status_filter: Optional[str] = None,
     category_filter: Optional[str] = None,
 ) -> Tuple[List[DocumentItem], int]:
-    """获取知识文档列表（分页+筛选）"""
+    """获取知识文档列表（分页+筛选），category_filter 匹配 crop"""
     conditions = []
     if status_filter:
         conditions.append(KnowledgeDocument.status == status_filter)
     if category_filter:
-        conditions.append(KnowledgeDocument.product_category == category_filter)
+        conditions.append(KnowledgeDocument.crop == category_filter)
 
     # 总数
     count_q = select(func.count()).select_from(KnowledgeDocument)
@@ -52,7 +52,9 @@ async def list_documents(
             file_size=d.file_size,
             chunk_count=d.chunk_count,
             status=d.status,
-            product_category=d.product_category,
+            crop=d.crop,
+            growth_stage=d.growth_stage,
+            doc_type=d.doc_type,
             created_at=d.created_at,
         )
         for d in docs
@@ -74,7 +76,9 @@ async def get_document_detail(db: AsyncSession, doc_id: int) -> DocumentItem:
         file_size=doc.file_size,
         chunk_count=doc.chunk_count,
         status=doc.status,
-        product_category=doc.product_category,
+        crop=doc.crop,
+        growth_stage=doc.growth_stage,
+        doc_type=doc.doc_type,
         created_at=doc.created_at,
     )
 
@@ -122,12 +126,12 @@ async def get_kb_stats(db: AsyncSession) -> KBStatsResponse:
     status_result = await db.execute(status_q)
     by_status = {row[0]: row[1] for row in status_result.all()}
 
-    # 按品类统计
+    # 按作物统计
     cat_q = select(
-        KnowledgeDocument.product_category,
+        KnowledgeDocument.crop,
         func.count(KnowledgeDocument.id)
-    ).where(KnowledgeDocument.product_category.isnot(None)).group_by(
-        KnowledgeDocument.product_category
+    ).where(KnowledgeDocument.crop.isnot(None)).group_by(
+        KnowledgeDocument.crop
     )
     cat_result = await db.execute(cat_q)
     by_category = {row[0]: row[1] for row in cat_result.all()}

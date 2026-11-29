@@ -175,7 +175,7 @@ describe("chatStore — 聊天状态管理", () => {
       useChatStore.setState({
         messages: [{ id: 1, conversation_id: 1, role: "user", content: "hi", created_at: "" }],
         streamingContent: "partial",
-        streamingSources: [{ filename: "test.md", chunk_text: "text", similarity_score: 0.9, chunk_index: 0, product_category: null }],
+        streamingSources: [{ filename: "test.md", chunk_text: "text", similarity_score: 0.9, chunk_index: 0, crop: null, growth_stage: null, doc_id: null }],
       });
 
       useChatStore.getState().clearMessages();

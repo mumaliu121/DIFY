@@ -25,9 +25,11 @@ def _compute_chunk_hash(text: str) -> str:
 async def ingest_document(
     file_path: str,
     filename: str,
-    product_category: Optional[str],
+    crop: Optional[str],
     kb_doc_id: int,
     db: AsyncSession,
+    growth_stage: Optional[str] = None,
+    doc_type: Optional[str] = None,
 ) -> int:
     """
     摄入单个文档到知识库
@@ -41,16 +43,19 @@ async def ingest_document(
         splitter = get_text_splitter()
         chunks = splitter.split_documents(raw_docs)
 
-        # 3. 元数据丰富
+        # 3. 元数据丰富（农业域：crop / growth_stage / doc_type）
         for i, chunk in enumerate(chunks):
             chunk.metadata.update({
                 "source_file": file_path,
                 "filename": filename,
                 "chunk_index": i,
                 "total_chunks": len(chunks),
-                "product_category": product_category or "",
+                "crop": crop or "",
+                "growth_stage": growth_stage or "",
+                "doc_type": doc_type or "",
                 "chunk_hash": _compute_chunk_hash(chunk.page_content),
                 "kb_doc_id": kb_doc_id,
+                "doc_id": f"{kb_doc_id}#{i}",
             })
 
         # 4. 存储到 ChromaDB（分批 embedding）
@@ -132,9 +137,12 @@ async def rebuild_index(db: AsyncSession) -> int:
                     "filename": kb_doc.filename,
                     "chunk_index": i,
                     "total_chunks": len(chunks),
-                    "product_category": kb_doc.product_category or "",
+                    "crop": kb_doc.crop or "",
+                    "growth_stage": kb_doc.growth_stage or "",
+                    "doc_type": kb_doc.doc_type or "",
                     "chunk_hash": _compute_chunk_hash(chunk.page_content),
                     "kb_doc_id": kb_doc.id,
+                    "doc_id": f"{kb_doc.id}#{i}",
                 })
 
             batch_size = 25
