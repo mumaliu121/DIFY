@@ -1,0 +1,40 @@
+# Python
+__pycache__/
+*.py[cod]
+*.so
+venv/
+*.egg-info/
+dist/
+build/
+
+# Frontend
+node_modules/
+frontend/dist/
+
+# Streamlit
+frontend_streamlit/.streamlit/
+
+# Runtime data
+backend/data/
+!backend/data/.gitkeep
+neo4j-data/
+data/agri/kg_seed.json
+data/agri/eval/
+
+# Environment
+.env
+!.env.example
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# OS
+Thumbs.db
+.DS_Store
+Desktop.ini
+
+# Docker volumes
+neo4j-data/

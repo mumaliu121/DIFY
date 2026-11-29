@@ -1,0 +1,337 @@
+\documentclass[12pt,a4paper]{ctexart}
+
+% === 页面设置（规范：上2.5cm 下2cm 左2.5cm 右2cm，页眉2.6cm 页脚2.4cm）===
+\usepackage[top=2.5cm, bottom=2cm, left=2.5cm, right=2cm,
+            headheight=14pt, headsep=4mm, footskip=7mm]{geometry}
+\usepackage{microtype}
+
+\usepackage{amsmath,amsfonts,amssymb}
+\usepackage{booktabs}
+\usepackage{listings}
+\usepackage{xcolor}
+\usepackage{hyperref}
+\usepackage{multirow}
+\usepackage{tabularx}
+\usepackage{caption}
+\usepackage{enumitem}
+\usepackage{cite}
+\usepackage{fancyhdr}
+
+% === 字体：默认宋体正文 ===
+\defaultfontfeatures{Ligatures=TeX}
+\setCJKmainfont{SimSun}
+\setCJKsansfont{SimHei}
+\setmainfont{Times New Roman}
+
+% === 行距：正文固定值20磅 ===
+\renewcommand{\baselinestretch}{1.67}\selectfont
+
+% === 页眉页脚 ===
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[C]{\songti\fontsize{10.5pt}{14pt}\selectfont 基于LangChain框架的电商知识库问答系统设计与实现}
+\fancyfoot[C]{\songti\fontsize{10.5pt}{14pt}\selectfont \thepage}
+\renewcommand{\headrulewidth}{0.5pt}
+\renewcommand{\footrulewidth}{0pt}
+
+\hypersetup{
+    colorlinks=true,
+    linkcolor=black,
+    citecolor=black,
+    urlcolor=blue
+}
+
+\lstset{
+    language=Python,
+    basicstyle=\ttfamily\small,
+    keywordstyle=\color{blue}\bfseries,
+    commentstyle=\color{gray},
+    stringstyle=\color{red},
+    showstringspaces=false,
+    tabsize=4,
+    breaklines=true,
+    frame=single,
+    captionpos=b
+}
+
+% === 列表紧凑 ===
+\setlength{\parindent}{2em}
+\setlist[itemize]{leftmargin=2em, topsep=2pt, itemsep=1pt, parsep=0pt}
+\setlist[enumerate]{leftmargin=2em, topsep=2pt, itemsep=1pt, parsep=0pt}
+\setlist[description]{leftmargin=2em, topsep=2pt, itemsep=1pt, parsep=0pt}
+
+% === 封面 ===
+\title{\heiti\fontsize{26pt}{34pt}\selectfont
+       基于LangChain框架的电商知识库问答系统设计与实现}
+\author{}
+\date{}
+
+\begin{document}
+
+% ========== 封面（无页眉页脚，无页码）==========
+\thispagestyle{empty}
+\maketitle
+\newpage
+
+% ========== 摘要（无页眉页脚）==========
+\thispagestyle{empty}
+
+\begin{center}
+    \heiti\fontsize{18pt}{24pt}\selectfont 摘\quad 要
+\end{center}
+
+\noindent 随着电子商务行业的快速发展，电商平台积累了海量的商品知识数据，如何高效地检索和利用这些信息已成为企业面临的重要挑战。检索增强生成（Retrieval-Augmented Generation，RAG）技术通过融合信息检索与大语言模型的生成能力，为知识密集型问答场景提供了有效的解决方案。本文设计并实现了一个基于LangChain框架的企业级电商RAG知识库问答系统。系统采用FastAPI构建异步后端，React构建前端界面，集成阿里云百炼平台的大语言模型（qwen-plus）与嵌入模型（text-embedding-v2），并使用ChromaDB作为向量数据库存储知识片段。本文详细阐述了系统的整体架构设计、核心模块实现以及关键技术选型，包括文档解析与分块策略、语义检索机制、流式响应生成以及多用户权限管理等。系统运行表明，该系统能够较准确地理解用户关于电商商品的自然语言提问，并提供带有引用溯源的智能回答，具有良好的实用价值和推广前景。
+
+\vspace{1cm}
+
+\noindent \textbf{关键词：}LangChain；检索增强生成；电商知识库；语义检索；流式问答
+
+\newpage
+
+% ========== 目录（无页眉页脚）==========
+\thispagestyle{empty}
+\tableofcontents
+
+\newpage
+\pagenumbering{arabic}
+
+% ========== 正文 ==========
+\section{引言}
+
+近年来，以大语言模型（Large Language Model，LLM）为代表的人工智能技术取得了突破性进展，在自然语言理解、文本生成、代码编写等任务上展现出接近人类水平的能力。然而，通用大语言模型在实际企业应用中仍存在若干局限：首先，模型的知识来源于预训练数据，存在时效性问题，无法及时获取最新信息；其次，模型可能产生"幻觉"，生成看似合理但实际错误的内容；再次，通用模型缺乏特定领域的专业知识，难以满足垂直场景的需求。
+
+检索增强生成（RAG）技术通过将外部知识检索与大语言模型生成相结合，有效缓解了上述问题。其核心思想是：在回答用户查询之前，先从外部知识库中检索相关文档片段，然后将这些片段作为上下文提供给大语言模型，使其基于真实的知识来源生成准确、可追溯的回答。
+
+在电商领域，商品信息的检索与问答具有独特挑战：商品数据通常以非结构化文档（如说明书、参数表、评测报告）的形式存在；用户提问往往口语化且多样化；答案需要精确引用来源以确保可信度。针对这些问题，本文设计并实现了一个面向电商场景的RAG知识库问答系统，主要贡献如下：
+
+本文的主要工作与贡献体现在以下五个方面。其一，设计了基于LangChain框架的完整RAG管道，涵盖文档摄入、文本分割、向量化存储、语义检索与流式生成等关键环节，形成了一条从原始文档到智能回答的闭环链路。其二，实现了支持TXT、MD、PDF、DOCX、CSV、XLSX等多种格式文档的自动解析与入库流程，并采用后台异步方式完成向量化，避免长时阻塞交互请求。其三，构建了多用户权限管理系统，通过普通用户与管理员两类角色的功能隔离，将知识库的写入与管理权限收敛到管理员一侧，保障知识库的安全性。其四，开发了基于SSE（Server-Sent Events）的流式问答接口，使大模型的输出能够逐字推送到前端，提供接近实时的交互体验。其五，实现了引用溯源机制，每条回答均附带相似度最高的知识片段及其来源文件，使用户可以回溯答案依据，从而增强答案的可信度。
+
+\clearpage
+\section{相关工作}
+
+\subsection{检索增强生成技术}
+
+RAG技术由Lewis等人于2020年首次提出[1]，其基本架构包含两个核心组件：检索器（Retriever）和生成器（Generator）。检索器负责从大规模知识库中召回与查询相关的文档片段，生成器则基于检索结果和大语言模型生成最终答案。后续研究在多个方向上对RAG进行了改进：Asai等人[2]提出了Self-RAG方法，引入自我反思机制，让模型自主判断何时检索以及检索结果是否相关；Xu等人[3]提出了RECOMP方法，通过对检索结果进行压缩与选择性增强来提升生成质量。
+
+\subsection{向量数据库与语义检索}
+
+语义检索的核心是将文本转化为高维向量表示，并通过向量相似度计算查找最相关的文档。常用的嵌入模型包括OpenAI的text-embedding系列、Sentence-Transformers以及阿里云的text-embedding-v2等。向量数据库方面，Pinecone、Milvus、ChromaDB等工具提供了高效的向量索引和检索能力。其中，ChromaDB作为一款轻量级开源向量数据库，以其简单的API和内置持久化能力，在小规模企业级应用中表现出良好的实用性[4]。
+
+\subsection{大模型应用框架}
+
+LangChain[5]是目前较流行的大模型应用开发框架之一，它提供了丰富的组件和抽象，使得构建RAG系统、智能体（Agent）等复杂应用变得简洁高效。LangChain的模块化设计支持自定义嵌入模型、检索器和生成器，为系统集成提供了高度灵活性。
+
+\clearpage
+\section{系统架构设计}
+
+\subsection{整体架构}
+
+本系统采用前后端分离的架构设计，按职责自顶向下划分为三个逻辑层次：前端展示层、后端服务层和底层基础设施层，如表1所示。其中底层基础设施层进一步包含关系数据存储、向量存储与大模型推理三类物理组件。
+
+\begin{table}[htbp]
+    \centering
+    \caption{系统架构分层}
+    \label{tab:architecture}
+    \begin{tabular}{ccc}
+        \toprule
+        \textbf{层级} & \textbf{主要组件} & \textbf{技术} \\
+        \midrule
+        前端展示层 & React页面、状态管理、UI组件 & React 18 + TypeScript \\
+        后端服务层 & API路由、业务逻辑、RAG管道 & FastAPI + LangChain \\
+        底层基础设施层 & 关系存储、向量存储、模型推理 & SQLite/ChromaDB/DashScope \\
+        \bottomrule
+    \end{tabular}
+\end{table}
+
+\subsection{技术选型}
+
+系统核心技术栈如表2所示。
+
+\begin{table}[htbp]
+    \centering
+    \caption{系统技术栈}
+    \label{tab:techstack}
+    \begin{tabularx}{\textwidth}{@{}lX@{}}
+        \toprule
+        \textbf{层级} & \textbf{技术选型} \\
+        \midrule
+        大语言模型 & 阿里云百炼 DashScope API (qwen-plus) \\
+        嵌入模型 & 阿里云百炼 text-embedding-v2 \\
+        RAG框架 & LangChain 0.3.13 + LangChain-Community \\
+        后端框架 & FastAPI (Python 3.10+) \\
+        前端框架 & React 18 + TypeScript + Vite \\
+        UI组件库 & Ant Design 5 \\
+        向量数据库 & ChromaDB 0.5.23 \\
+        关系数据库 & SQLite (async模式) \\
+        认证方案 & JWT + bcrypt \\
+        \bottomrule
+    \end{tabularx}
+\end{table}
+
+\subsection{后端架构}
+
+后端采用分层架构设计，各层职责清晰。位于最外层的API层基于FastAPI定义路由，负责处理HTTP请求与响应，并划分为认证、会话管理和知识库管理三个模块；API层之下的服务层封装核心业务逻辑，集成用户认证服务、会话管理服务、知识库服务（文档CRUD与向量化）以及RAG编排服务；再向内的RAG层实现检索增强生成的核心管道，包含文本加载器、分割器、嵌入模型封装、向量存储和检索器等组件；最底层的数据层基于SQLAlchemy 2.0异步ORM，统一管理SQLite数据库表与ChromaDB向量存储。
+
+\clearpage
+\section{关键技术与实现}
+
+\subsection{文档摄入与文本处理}
+
+文档摄入是RAG系统的第一个环节，其质量直接影响检索效果。系统支持TXT、MD、PDF、DOCX、CSV和XLSX六种文件格式。
+
+文档摄入环节按文件类型选用不同的Python库进行解析：以PyPDF2解析PDF、python-docx解析Word文档、openpyxl解析Excel文件，纯文本与Markdown文件则直接读取内容；所有文档最终统一转换为LangChain的Document对象，便于后续处理。解析之后的文本分割对RAG效果至关重要，系统采用递归字符分割器（RecursiveCharacterTextSplitter），将块大小（chunk size）设为800字符，以在上下文完整性与检索精度之间取得平衡，相邻块之间保留100字符的重叠量（chunk overlap），避免跨块切割造成语义断裂；分隔符按段落（\texttt{\textbackslash{}n\textbackslash{}n}）、换行（\texttt{\textbackslash{}n}）、中文句号（。）$\to$ 分号（；）$\to$ 逗号（，）$\to$ 空格直至单个字符的顺序逐级降级，优先在完整的自然语义边界处切分。这种中文感知的设计确保了句子和段落的完整性，避免了在标点符号中间不当切分；每个文本块在入库时还附加源文件名、块索引、总块数、商品类别、MD5哈希值（用于去重）以及知识库文档ID等元数据，在检索溯源时发挥关键作用。
+
+在处理流程上，文档上传采用后台任务模式（BackgroundTasks），避免文件解析和向量化过程阻塞HTTP请求。文件保存后立即返回文档ID，状态标记为"processing"，后台任务完成后更新为"indexed"或"failed"，前端通过轮询获取最新状态。
+
+\subsection{向量化与存储}
+
+系统使用阿里云百炼平台的text-embedding-v2模型生成文本的向量表示。该模型支持最大8192个token的输入，输出的向量维度为1536维；为实现与LangChain的兼容，系统封装了自定义的DashScopeEmbeddings类（继承自langchain\_core.embeddings.Embeddings），实现了embed\_documents和embed\_query两个方法。考虑到百炼API的单次请求限制，系统将文本按批次（batch\_size=25）发送给嵌入模型，每批生成独立的向量后统一写入ChromaDB，且向量化过程在独立线程中执行，避免阻塞FastAPI的事件循环。在存储侧，系统选用ChromaDB作为向量数据库并采用持久化模式，将向量和数据落盘到本地文件系统；ChromaDB内置多种索引策略，默认以IP（内积）相似度作为检索度量，向量集合命名为ecommerce\_kb，存储在\texttt{./data/chromadb}目录下。
+
+\subsection{语义检索}
+
+检索模块是RAG系统的核心组件，其性能直接影响问答质量。系统采用向量相似度检索：对于用户查询，首先调用嵌入模型将其转换为向量，然后在ChromaDB中搜索Top-K个最相似的文档片段。默认返回5个最相似片段，该值可通过配置项RETRIEVAL\_TOP\_K调整；同时设置0.4的相似度阈值，低于此值的片段将被直接过滤，以避免无关内容干扰答案生成。当查询指定了商品类别时，系统还会在ChromaDB查询中加入product\_category过滤器，缩小检索范围并提高相关度。为控制资源占用与并发压力，系统一方面使用异步信号量（Semaphore=10）限制同时进行的检索请求数，另一方面将所有ChromaDB操作放在asyncio.to\_thread中执行，避免同步I/O阻塞事件循环，从而保证高并发场景下的响应性能。
+
+\subsection{RAG链与流式生成}
+
+为约束模型行为，系统设计了针对性的系统提示词，要求模型仅基于参考文档回答问题、不编造信息、用中文作答，并在涉及价格时提醒用户核实、对比较类问题以表格呈现；提示词模板将检索到的文档片段动态插入\texttt{\{context\}}占位符位置。与此同时，系统维护最近10轮对话历史（可通过CHAT\_HISTORY\_WINDOW配置）并将其作为上下文传递给模型，使多轮对话具备连贯性。在输出方式上，系统采用SSE（Server-Sent Events）协议实现流式输出：大语言模型的生成结果逐token产生，系统将这些token实时推送到前端并逐字渲染，提供流畅的交互体验，完整流程如代码清单1所示。
+
+\begin{lstlisting}[caption={流式RAG问答流程}, label={lst:stream}]
+async def stream_rag_response(question, chat_history):
+    # 1. 语义检索
+    docs_with_scores = await retrieve_with_scores(question)
+    context, sources = format_docs_with_sources(docs_with_scores)
+
+    # 2. 构建消息列表
+    llm = get_llm()
+    messages = _build_messages(context, question, chat_history)
+
+    full_response = ""
+    # 3. 流式生成
+    async for chunk in llm.astream(messages):
+        if chunk.content:
+            full_response += chunk.content
+            yield {"type": "token", "content": chunk.content}
+
+    yield {"type": "sources", "sources": sources}
+    yield {"type": "done", "full_response": full_response}
+\end{lstlisting}
+
+若流式过程中发生异常，系统会将已生成的部分内容与错误信息一并保存，确保对话记录的完整性，便于后续排查与恢复。
+
+\subsection{多用户与权限管理}
+
+系统定义了User、Conversation、Message和KnowledgeDocument四个核心数据模型，采用SQLAlchemy异步ORM进行持久化；用户区分为普通用户（user）与管理员（admin）两种角色，其中管理员专属知识库管理权限。在身份认证上，系统采用JWT（JSON Web Token）方案：用户登录成功后，服务端生成包含用户ID与角色信息的JWT令牌，客户端在后续请求中通过Authorization头携带该令牌，令牌有效期为24小时（可通过JWT\_EXPIRE\_MINUTES配置），用户密码则采用bcrypt算法哈希存储。借助FastAPI的依赖注入系统，系统提供get\_current\_user与get\_admin\_user两个依赖函数，在路由层自动完成身份与权限校验，无需在每个接口中重复编写认证逻辑，从而保证了多用户与权限管理的统一性与安全性。
+
+\subsection{前端架构}
+
+前端采用React 18 + TypeScript技术栈，使用Vite作为构建工具，Ant Design 5作为UI组件库，并以Zustand管理全局状态。系统按职责划分出四类主要页面：聊天页面作为核心问答界面，支持SSE流式消息渲染、Markdown格式展示与引用来源展开；知识库管理页面为管理员专用，提供文档上传、状态监控、索引重建与语义搜索功能；用户认证页面承载登录、注册与密码修改流程；个人信息页面则用于用户资料管理。
+
+前端通过EventSource API订阅SSE流，实时接收token片段并拼接消息气泡，实现流畅的打字机效果。Markdown渲染支持表格，便于商品参数对比等结构化回答的呈现。
+
+\clearpage
+\section{系统实现}
+
+\subsection{核心代码结构}
+
+系统后端代码组织在\texttt{backend/app/}目录下，采用模块化设计，按职责划分为六个子目录。其中\texttt{api/}负责HTTP路由定义，包含认证（auth）、对话（chat）、会话（conversations）和知识库（kb）四个路由模块；\texttt{services/}封装业务逻辑，提供认证服务、会话服务、知识库服务与RAG编排服务；\texttt{rag/}是RAG核心组件所在，包含链式处理（chain）、嵌入模型（embeddings）、文档加载（loader）、检索器（retriever）、文本分割（splitter）和向量存储（vector\_store）；\texttt{models/}定义SQLAlchemy ORM数据模型；\texttt{schemas/}定义Pydantic数据验证模型；\texttt{core/}则集中存放JWT、密码哈希等安全工具。
+
+前端代码组织在\texttt{frontend/src/}目录下，主要包含\texttt{pages/}（页面组件）、\texttt{components/}（可复用组件）、\texttt{store/}（Zustand状态）和\texttt{api/}（API客户端）。从仓库根目录看，整体项目由四部分构成：\texttt{backend/}为FastAPI后端，下设\texttt{app/api}、\texttt{app/models}、\texttt{app/schemas}、\texttt{app/services}、\texttt{app/rag}、\texttt{app/core}及运行时\texttt{data/}；\texttt{frontend/}为React前端，下设\texttt{src/pages}、\texttt{src/components}、\texttt{src/store}与\texttt{src/api}；\texttt{data/products/}存放示例电商商品数据；根目录的\texttt{start.bat}为一键启动脚本，用于在Windows环境下完成依赖安装与服务拉起。
+
+\subsection{RAG管道实现}
+
+RAG管道的关键流程体现在\texttt{backend/app/rag/chain.py}中。流式生成函数\texttt{stream\_rag\_response}实现了完整的检索-生成流程：首先调用检索器获取Top-5相似文档片段，格式化后构建包含系统提示词、对话历史和用户查询的消息列表，然后通过LangChain的流式接口逐token输出回答，并在完成后推送来源信息。
+
+\subsection{接口设计}
+
+系统对外提供RESTful风格的HTTP接口，并通过SSE接口实现流式问答。主要接口端点如表3所示。
+
+\begin{table}[htbp]
+    \centering
+    \caption{主要接口设计}
+    \label{tab:api}
+    \begin{tabularx}{\textwidth}{@{}lX@{}}
+        \toprule
+        \textbf{接口路径} & \textbf{说明} \\
+        \midrule
+        \texttt{POST /api/auth/register} & 用户注册 \\
+        \texttt{POST /api/auth/login} & 用户登录，返回JWT令牌 \\
+        \texttt{GET /api/chat/session} & 获取当前用户会话列表 \\
+        \texttt{POST /api/chat/{session\_id}} & 提交问答请求（SSE流式响应） \\
+        \texttt{GET /api/kb/documents} & 获取知识库文档列表（管理员） \\
+        \texttt{POST /api/kb/upload} & 上传并解析文档（管理员） \\
+        \texttt{DELETE /api/kb/documents/{doc\_id}} & 删除文档并清除向量（管理员） \\
+        \bottomrule
+    \end{tabularx}
+\end{table}
+
+\subsection{部署与运行环境}
+
+系统对运行环境的要求较为轻量。后端要求Python 3.10及以上版本，前端要求Node.js 18及以上版本；大模型与嵌入能力通过阿里云百炼DashScope API提供，因此部署时需在后端配置文件（\texttt{backend/.env}）中填入有效的\texttt{DASHSCOPE\_API\_KEY}。
+
+开发与部署步骤如下：后端在\texttt{backend}目录创建虚拟环境并安装\texttt{requirements.txt}，通过\texttt{uvicorn}启动（默认监听8000端口）；前端在\texttt{frontend}目录执行\texttt{npm install}与\texttt{npm run dev}（默认监听5173端口）。仓库提供\texttt{start.bat}一键脚本，自动完成依赖安装与前后端启动。系统默认内置管理员账号用于首次登录与知识库初始化。运行后前端页面与API文档分别可通过5173与8000端口访问。
+
+\subsection{测试体系}
+
+系统建立了较为完善的测试覆盖，涵盖功能、安全与性能多个层面。在功能层面，RAG链测试验证文档格式化、来源提取与提示词模板的完整性，分割器测试考察文本分割策略在不同输入场景下的表现，配置测试则验证配置加载与属性解析是否正确；在安全层面，测试用例覆盖JWT令牌的创建与解码以及bcrypt密码哈希的正确性；在性能层面，使用Locust构造模拟用户与测试问题进行负载压测。整套测试基于pytest框架组织，代码覆盖率通过coverage工具评估。
+
+\clearpage
+\section{应用效果分析}
+
+\subsection{系统功能}
+
+系统上线后，可围绕电商商品问答形成完整的功能闭环。在知识侧，管理员可上传多种格式的商品文档，系统自动完成解析、分割与向量索引的建立，并支持按处理状态筛选、按商品品类查看文档列表。在问答侧，用户选定品类后即可提问，系统基于知识库检索相关信息，由大语言模型生成自然、准确的回答，并以流式方式实时呈现；每条回答下方还会展示检索到的参考文档片段，包括文件名、相似度分数与文本预览，用户可点击展开查看完整原文，从而实现引用溯源。在使用与安全侧，用户可创建多个相互独立的会话，各自维护独立的对话历史并支持恢复与编辑；管理员拥有知识库管理的全部权限，普通用户仅能进行问答，形成清晰的权限隔离。此外，回答采用Markdown渲染，能够正确展示商品参数对比等表格，提升了结构化信息的可读性。
+
+\subsection{检索效果}
+
+系统在电商商品场景下的检索效果主要得益于三方面设计。首先是语义相似度排序，基于text-embedding-v2嵌入向量的余弦相似度对候选片段排序，能够捕捉查询与文档之间的语义关联，而非简单的关键词匹配；其次是相似度阈值过滤，0.4的阈值有效过滤了低相关度的片段，减少噪声干扰；最后是商品类别过滤，当用户选定品类时进一步缩小检索范围，从而提高了结果的精确率。
+
+\subsection{系统性能}
+
+在性能方面，端到端问答延迟主要由检索耗时与大模型生成耗时两部分构成：检索阶段约为100--300ms，而生成阶段取决于回答长度，通常在2--10秒之间；借助流式输出，用户在生成过程中即可看到部分内容，主观感受延迟明显降低。在并发能力上，异步架构与信号量控制保证了系统在中等并发下的稳定运行，SQLite开启WAL模式后支持读写并发，与中小规模应用的负载特征相匹配。在资源占用上，ChromaDB在内存中构建向量索引，对于数千条文档片段的规模，内存占用处于百兆级别，较为经济。
+
+上述延迟与资源数据来自内部测试环境的功能验证与单点测量，主要用于说明系统的工程量级；受限于未引入公开评测集，本文未给出召回率、MRR等定量检索指标的横向对比，相关定量评估将作为后续工作。
+
+\clearpage
+\section{挑战与解决方案}
+
+\subsection{文本分割粒度优化}
+
+不同的文档类型和主题需要不同的分割策略。例如，产品参数表适合按行分割，而产品评测文章适合按段落分割。系统采用递归字符分割器，通过多级分隔符的优先级配置来适应不同类型的内容，同时支持通过配置文件调整块大小和重叠量。
+
+\subsection{检索相关性提升}
+
+简单相似度检索可能存在语义相近但实际不相关的召回问题。未来可引入重排序（Re-ranking）机制，使用专门的排序模型对初步检索结果进行二次排序，进一步提升top-k结果的相关性。
+
+\subsection{向量数据管理}
+
+随着知识库规模的扩大，ChromaDB的索引性能和查询速度可能成为瓶颈。可考虑迁移到Milvus或Weaviate等专业的分布式向量数据库，或引入HNSW等更高效的近似最近邻搜索算法。
+
+\subsection{生成质量改进}
+
+当前系统使用静态系统提示词约束模型行为，未来可探索动态提示词优化、少样本学习（Few-shot Learning）以及RLHF（Reinforcement Learning from Human Feedback）等策略，进一步提升生成质量。
+
+\clearpage
+\section{结论}
+
+本文设计并实现了一个基于LangChain框架的电商知识库问答系统。系统集成了阿里云百炼平台的大语言模型与嵌入模型，采用ChromaDB作为向量数据库，实现了从文档摄入、语义检索到流式问答的完整RAG管道。总体来看，该系统具备如下特点：在技术栈上采用业界主流的FastAPI + React + LangChain组合，代码结构清晰，易于维护与扩展；在功能上覆盖多格式文档上传、多用户多会话管理、流式问答与引用溯源等核心环节，可满足企业级应用场景需求；在安全性上以JWT身份认证与bcrypt密码加密为基础，并配合管理员与普通用户的角色权限隔离，保障系统安全；在用户体验上，流式输出、Markdown渲染与引用来源展示等设计共同提升了问答交互的流畅性与可信度。
+
+该系统已在内部环境中部署运行，验证了RAG技术在电商知识问答场景中的有效性。未来工作将聚焦于检索质量的进一步优化、多模态知识检索的探索以及大模型推理成本的降低。
+
+\clearpage
+\section*{参考文献}
+\addcontentsline{toc}{section}{参考文献}
+
+\noindent\songti\fontsize{10.5pt}{14pt}\selectfont
+[1] Lewis P, Perez E, Piktus A, et al. Retrieval-augmented generation for knowledge-intensive NLP tasks[C]//Proceedings of the 34th International Conference on Neural Information Processing Systems. 2020: 9459-9474.
+
+[2] Asai A, Wu Z, Wang Y, et al. Self-RAG: Learning to Retrieve, Generate, and Critique through Self-Reflection[C]//International Conference on Learning Representations. 2024.
+
+[3] Xu F, Shi W, Choi E. RECOMP: Improving Retrieval-Augmented LMs with Compression and Selective Augmentation[EB/OL]. arXiv:2310.04408, 2023.
+
+[4] Chroma. Chroma: The AI-native open-source embedding database[EB/OL]. \newline
+https://docs.trychroma.com/, 2024.
+
+[5] LangChain. LangChain Documentation[EB/OL]. \newline
+https://python.langchain.com/, 2024.
+
+\end{document}

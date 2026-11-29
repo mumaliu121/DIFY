@@ -1,0 +1,45 @@
+fastapi==0.115.6
+uvicorn[standard]==0.34.0
+pydantic==2.10.3
+pydantic-settings==2.7.0
+
+sqlalchemy==2.0.36
+aiosqlite==0.20.0
+alembic==1.14.0
+
+python-jose[cryptography]==3.3.0
+passlib[bcrypt]==1.7.4
+bcrypt==4.0.1
+python-multipart==0.0.18
+
+langchain==0.3.13
+langchain-community==0.3.13
+langchain-chroma==0.2.1
+langchain-openai==0.3.0
+
+dashscope==1.20.0
+
+pypdf2==3.0.1
+python-docx==1.1.2
+openpyxl==3.1.5
+
+chromadb==0.5.23
+
+httpx==0.28.1
+python-dotenv==1.0.1
+
+# === 知识图谱（阶段 2） ===
+neo4j>=5.14.0
+
+# === 混合检索（阶段 3） ===
+rank-bm25>=0.2.2
+
+# === 多模型（阶段 5） ===
+openai>=1.0.0
+
+# === Reranker（阶段 3，可选） ===
+# sentence-transformers>=2.2.0
+
+# === Streamlit 前端（阶段 6） ===
+streamlit>=1.28.0
+plotly>=5.18.0

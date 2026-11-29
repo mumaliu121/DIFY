@@ -1,0 +1,344 @@
+\documentclass[letterpaper]{article}
+\usepackage{times}
+\usepackage{latexsym}
+\usepackage{amsmath}
+\usepackage{amssymb}
+\usepackage{booktabs}
+\usepackage{url}
+\usepackage{hyperref}
+\usepackage{multirow}
+\usepackage{tabularx}
+\usepackage{caption}
+\usepackage{graphicx}
+\usepackage{listings}
+\usepackage{xcolor}
+\usepackage{enumitem}
+\usepackage[activate={true,nocompatibility},final,tracking=true,kerning=true,spacing=true,factor=1100,stretch=10,shrink=10]{microtype}
+\usepackage[english]{babel}
+
+% === Page margins (single-column) ===
+\setlength{\topmargin}{0in}
+\setlength{\oddsidemargin}{1in}
+\setlength{\textwidth}{4.5in}
+\setlength{\textheight}{8.5in}
+\setlength{\columnsep}{0.3in}
+\setlength{\footskip}{0.5in}
+
+% No two-column
+
+% === Font setup ===
+\renewcommand{\baselinestretch}{1.0}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{0.05in}
+% Allow more flexiblity in line breaking
+\setlength{\emergencystretch}{0.3in}
+\hyphenpenalty=50
+\exhyphenpenalty=50
+
+% === Listings setup ===
+\lstset{
+    language=Python,
+    basicstyle=\ttfamily\scriptsize,
+    keywordstyle=\color{blue}\bfseries,
+    commentstyle=\color{gray},
+    stringstyle=\color{red},
+    showstringspaces=false,
+    tabsize=4,
+    breaklines=true,
+    frame=single,
+    captionpos=b,
+    %frame=single,
+    %rulesepcolor=\color{gray}
+}
+
+% === Citations ===
+\hypersetup{
+    colorlinks=true,
+    linkcolor=black,
+    citecolor=black,
+    urlcolor=blue
+}
+
+% === No headers/footers ===
+\pagestyle{empty}
+
+\title{Design and Implementation of an E-Commerce Knowledge Base Question Answering System Based on the LangChain Framework}
+
+\author{Ma Xinyu\\
+Wuhan University of Technology\\
+2017484856@qq.com}
+
+\begin{document}
+
+\maketitle
+
+\begin{abstract}
+With the rapid growth of the e-commerce industry, platforms have accumulated vast amounts of product-related knowledge, and how to retrieve and leverage this information efficiently has become a major challenge for enterprises. Retrieval-Augmented Generation (RAG), which integrates information retrieval with the generative capability of large language models, offers an effective solution for knowledge-intensive question answering. This paper presents the design and implementation of an enterprise-grade e-commerce RAG question answering system built on the LangChain framework. The system adopts FastAPI for an asynchronous backend and React for the frontend, integrates the qwen-plus large language model and the text-embedding-v2 embedding model from Alibaba Cloud Bailian, and uses ChromaDB as the vector database to store knowledge chunks. We describe the overall architecture, core modules, and key technical decisions, including document parsing and chunking, semantic retrieval, streaming response generation, and multi-user access control. Running the system shows that it can understand users' natural-language questions about e-commerce products and provide intelligent answers with citation traceability, demonstrating good practical value and broad applicability.
+\end{abstract}
+
+\textbf{Keywords:} LangChain; Retrieval-Augmented Generation; E-Commerce Knowledge Base; Semantic Retrieval; Streaming QA
+
+\section{Introduction}
+
+In recent years, artificial intelligence, represented by large language models (LLMs), has made remarkable progress and demonstrates near-human performance in tasks such as natural language understanding, text generation, and coding. Nevertheless, general-purpose LLMs still face several limitations in practical enterprise settings: their knowledge is derived from pre-training data and thus suffers from temporal staleness; they may produce ``hallucinations,'' generating plausible but factually incorrect content; and they lack the domain-specific expertise required by vertical applications.
+
+Retrieval-Augmented Generation (RAG) mitigates these issues by combining external knowledge retrieval with LLM generation. Its core idea is to retrieve relevant document chunks from an external knowledge base before answering a query, and then supply those chunks as context to the LLM so that it produces accurate and traceable answers grounded in real sources.
+
+In the e-commerce domain, product-information retrieval and QA pose distinct challenges: product data typically exists as unstructured documents such as manuals, parameter sheets, and reviews; user queries are often colloquial and diverse; and answers must cite precise sources to be trustworthy. To address these issues, this paper designs and implements an e-commerce-oriented RAG QA system, with the following contributions. First, we design a complete RAG pipeline based on LangChain, covering document ingestion, text splitting, vector storage, semantic retrieval, and streaming generation as an end-to-end chain from raw documents to intelligent answers. Second, we implement automatic parsing and ingestion of documents in multiple formats (TXT, MD, PDF, DOCX, CSV, and XLSX), with asynchronous vectorization performed in the background so that long-running requests do not block the interaction loop. Third, we build a multi-user access-control system that isolates ordinary users from administrators, confining knowledge-base write and management privileges to administrators. Fourth, we develop an SSE (Server-Sent Events) streaming QA interface that pushes LLM tokens to the frontend for a near-real-time experience. Fifth, we implement a citation-traceability mechanism that attaches the most similar knowledge chunks and their source files to each answer, allowing users to verify the supporting evidence and thereby improving answer trustworthiness.
+
+\section{Related Work}
+
+\subsection{Retrieval-Augmented Generation}
+
+RAG was first proposed by Lewis et al. in 2020~[1], and its basic architecture comprises two core components: a retriever that recalls query-relevant passages from a large knowledge base, and a generator that produces the final answer based on the retrieved context and the LLM. Subsequent research has improved RAG in several directions. Asai et al.~[2] proposed Self-RAG, which introduces a self-reflection mechanism that allows the model to decide autonomously whether and what to retrieve. Xu et al.~[3] proposed RECOMP, which improves generation quality through compression and selective augmentation of the retrieved context.
+
+\subsection{Vector Databases and Semantic Retrieval}
+
+Semantic retrieval represents text as high-dimensional vectors and locates the most relevant documents by vector similarity. Commonly used embedding models include OpenAI's text-embedding series, Sentence-Transformers, and Alibaba Cloud's text-embedding-v2. On the vector-database side, tools such as Pinecone, Milvus, and ChromaDB provide efficient vector indexing and retrieval. Among them, ChromaDB is a lightweight open-source vector database that, thanks to its simple API and built-in persistence, performs well in small-to-medium enterprise applications~[4].
+
+\subsection{Large-Model Application Frameworks}
+
+LangChain~[5] is one of the most widely used frameworks for developing large-model applications. It offers a rich set of components and abstractions that make building complex applications such as RAG systems and agents concise and efficient. Its modular design supports custom embeddings, retrievers, and generators, providing high flexibility for system integration.
+
+\section{System Architecture}
+
+\subsection{Overall Architecture}
+
+The system follows a front-end/back-end separation design and is organized top-down into three logical layers: a presentation layer, a service layer, and an underlying infrastructure layer, as shown in Table~\ref{tab:architecture}. The infrastructure layer further contains relational storage, vector storage, and LLM inference.
+
+\begin{table}[ht]
+\centering
+\caption{System Architecture Layers}
+\label{tab:architecture}
+\small
+\begin{tabular}{@{}p{0.20\textwidth}p{0.40\textwidth}p{0.30\textwidth}@{}}
+\toprule
+\textbf{Layer} & \textbf{Main Components} & \textbf{Technology} \\
+\midrule
+Presentation & React pages, state management, UI & React 18 + TypeScript \\
+Service & API routes, business logic, RAG & FastAPI + LangChain \\
+Infrastructure & Relational, vector, model inference & SQLite, ChromaDB, DashScope \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Technology Choices}
+
+The core technology stack is summarized in Table~\ref{tab:techstack}.
+
+\begin{table}[ht]
+\centering
+\caption{Technology Stack}
+\label{tab:techstack}
+\small
+\begin{tabular}{@{}p{0.20\textwidth}p{0.70\textwidth}@{}}
+\toprule
+\textbf{Layer} & \textbf{Technology} \\
+\midrule
+Large Language Model & Alibaba Cloud Bailian DashScope API (qwen-plus) \\
+Embedding Model & Alibaba Cloud Bailian text-embedding-v2 \\
+RAG Framework & LangChain 0.3.13 + LangChain-Community \\
+Backend Framework & FastAPI (Python 3.10+) \\
+Frontend Framework & React 18 + TypeScript + Vite \\
+UI Library & Ant Design 5 \\
+Vector Database & ChromaDB 0.5.23 \\
+Relational Database & SQLite (async mode) \\
+Authentication & JWT + bcrypt \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Backend Architecture}
+
+The backend employs a layered architecture with clear responsibilities. At the outermost level, the API layer is built on FastAPI and defines routes, handling HTTP requests and responses across three modules: authentication, conversation management, and knowledge-base management. Beneath the API layer sits the service layer, which encapsulates core business logic, integrating user authentication services, session management services, knowledge-base services (document CRUD and vectorization), and RAG orchestration services. Deeper still, the RAG layer implements the core retrieval-augmented generation pipeline, comprising document loaders, splitters, embedding model wrappers, vector storage, and retrievers. At the lowest level, the data layer is built on SQLAlchemy 2.0 asynchronous ORM, unifying management of SQLite database tables and ChromaDB vector storage.
+
+\section{Key Technologies and Implementation}
+
+\subsection{Document Ingestion and Text Processing}
+
+Document ingestion is the first stage of the RAG pipeline, and its quality directly affects retrieval performance. The system supports six file formats: TXT, MD, PDF, DOCX, CSV, and XLSX.
+
+At the ingestion stage, different Python libraries are selected according to file type: PyPDF2 for PDF, python-docx for Word documents, openpyxl for Excel files, while plain-text and Markdown files are read directly. All documents are ultimately converted into LangChain Document objects for uniform downstream processing.
+
+Text segmentation after parsing is crucial to RAG quality. The system uses a RecursiveCharacterTextSplitter, setting chunk size to 800 characters to balance context completeness against retrieval precision, and maintaining a 100-character overlap between adjacent chunks to avoid breaking semantics at segment boundaries. Separators are applied in hierarchical order---paragraph breaks ($\backslash n\backslash n$), newlines ($\backslash n$), Chinese period (``.''), semicolon (``;``), comma (``,``), and finally spaces down to individual characters---so that cutting preferentially occurs at natural linguistic boundaries. This Chinese-aware design preserves sentence and paragraph integrity and avoids splitting at inappropriate punctuation points.
+
+Each text block is enriched with metadata at ingestion time, including the source file name, chunk index, total chunk count, product category, MD5 hash (for deduplication), and knowledge-base document ID. These metadata fields play a key role during retrieval and citation traceability.
+
+In the processing pipeline, document uploads use background tasks to prevent file parsing and vectorization from blocking the HTTP request cycle. The document ID is returned immediately upon upload with a status marked as ``processing,'' and the background task updates the status to ``indexed'' or ``failed'' once complete; the frontend polls to obtain the latest status.
+
+\subsection{Vectorization and Storage}
+
+The system uses the text-embedding-v2 model from Alibaba Cloud Bailian to generate vector representations of text. The model accepts up to 8,192 tokens and outputs 1,536-dimensional vectors. To maintain LangChain compatibility, a custom DashScopeEmbeddings class is implemented (inheriting from langchain\_core.embeddings.Embeddings), providing embed\_documents and embed\_query methods. Because the Bailian API imposes per-request limits, texts are sent in batches (batch\_size=25), each producing independent vectors that are subsequently written to ChromaDB. The vectorization process runs in an independent thread to avoid blocking FastAPI's event loop.
+
+For storage, ChromaDB is chosen as the vector database in persistent mode, writing both vectors and data to the local filesystem. ChromaDB provides built-in indexing strategies, using inner-product (IP) similarity by default; the vector collection is named ecommerce\_kb and stored in the \texttt{./data/chromadb} directory.
+
+\subsection{Semantic Retrieval}
+
+The retrieval module is the core component of the RAG system, and its performance directly determines QA quality. The system adopts vector-similarity retrieval: for a user query, the embedding model first converts the query into a vector, then searches ChromaDB for the Top-K most similar document chunks. By default, five similar chunks are returned, and this value can be adjusted via the RETRIEVAL\_TOP\_K configuration. A similarity threshold of 0.4 is set; chunks scoring below this threshold are filtered out to prevent irrelevant content from interfering with answer generation.
+
+When a product category is specified in the query, the system also applies a product\_category filter in the ChromaDB query, narrowing the search scope and improving relevance. To manage resource usage and concurrent load, the system employs an asynchronous semaphore (Semaphore=10) to limit the number of concurrent retrieval requests, and all ChromaDB operations are wrapped in asyncio.to\_thread to avoid synchronous I/O blocking the event loop, ensuring responsive performance under moderate concurrency.
+
+\subsection{RAG Chain and Streaming Generation}
+
+To constrain model behavior, a domain-specific system prompt is designed to require the model to answer only based on reference documents, avoid fabrication, respond in Chinese, remind users to verify prices when applicable, and present comparison queries in table format; the prompt template dynamically inserts the retrieved document chunks into the \texttt{\{context\}} placeholder. Meanwhile, the system maintains the most recent 10 turns of conversation history (configurable via CHAT\_HISTORY\_WINDOW) and passes them as context to the model, enabling coherent multi-turn dialogue.
+
+For output, the system uses the SSE (Server-Sent Events) protocol to achieve streaming output: LLM-generated tokens are pushed to the frontend in real time and rendered character by character, providing a smooth interactive experience. The complete flow is shown in Code Listing~\ref{lst:stream}.
+
+\begin{lstlisting}[caption={Streaming RAG QA Flow}, label={lst:stream}]
+async def stream_rag_response(question, chat_history):
+    # 1. Semantic retrieval
+    docs_with_scores = await retrieve_with_scores(question)
+    context, sources = format_docs_with_sources(docs_with_scores)
+
+    # 2. Build message list
+    llm = get_llm()
+    messages = _build_messages(context, question, chat_history)
+
+    full_response = ""
+    # 3. Streaming generation
+    async for chunk in llm.astream(messages):
+        if chunk.content:
+            full_response += chunk.content
+            yield {"type": "token", "content": chunk.content}
+
+    yield {"type": "sources", "sources": sources}
+    yield {"type": "done", "full_response": full_response}
+\end{lstlisting}
+
+If an exception occurs during streaming, the system saves both the partially generated content and the error message to ensure conversational record integrity, facilitating later debugging and recovery.
+
+\subsection{Multi-User and Access Control}
+
+The system defines four core data models---User, Conversation, Message, and KnowledgeDocument---and persists them via SQLAlchemy asynchronous ORM. Users are classified into two roles: ordinary user and administrator, with the latter possessing exclusive knowledge-base management privileges.
+
+For identity authentication, the system employs the JWT (JSON Web Token) scheme. Upon successful login, the server generates a JWT token containing the user ID and role information. The client carries this token in the Authorization header for subsequent requests. The token is valid for 24 hours (configurable via JWT\_EXPIRE\_MINUTES), and passwords are hashed using the bcrypt algorithm. Leveraging FastAPI's dependency injection system, the system provides two dependency functions, get\_current\_user and get\_admin\_user, which automatically perform identity and permission checks at the routing layer without repeating authentication logic in each endpoint, thereby ensuring unified and secure multi-user access control.
+
+\subsection{Frontend Architecture}
+
+The frontend is built with React 18 + TypeScript, using Vite as the build tool, Ant Design 5 as the UI component library, and Zustand for global state management. The system comprises four main page categories: a chat page serving as the primary QA interface, supporting SSE streaming message rendering, Markdown display, and expandable citation sources; a knowledge-base management page dedicated to administrators, offering document upload, status monitoring, index rebuilding, and semantic search; an authentication page handling login, registration, and password change flows; and a personal information page for user profile management.
+
+The frontend subscribes to the SSE stream via the EventSource API, receiving token fragments in real time and concatenating them into message bubbles to achieve a smooth typewriter effect. Markdown rendering supports tables, facilitating structured answer presentation for scenarios such as product parameter comparisons.
+
+\begin{figure}[ht]
+\centering
+\includegraphics[width=0.95\textwidth]{fig-personal-center.png}
+\caption{User profile and password change interface}
+\label{fig:personal-center}
+\end{figure}
+
+\section{System Implementation}
+
+\subsection{Core Code Structure}
+
+The backend code is organized under the \texttt{backend/app/} directory following a modular design with six subdirectories by responsibility: \texttt{api/} defines HTTP routes, including authentication (auth), chat, conversations, and knowledge-base (kb) modules; \texttt{services/} encapsulates business logic, providing authentication service, session service, knowledge-base service, and RAG orchestration service; \texttt{rag/} houses the core RAG components, including chain processing (chain), embeddings (embeddings), document loading (loader), retrieval (retriever), text splitting (splitter), and vector storage (vector\_store); \texttt{models/} defines SQLAlchemy ORM data models; \texttt{schemas/} defines Pydantic validation models; and \texttt{core/} centrally stores security utilities such as JWT and password hashing.
+
+The frontend code resides under \texttt{frontend/src/}, primarily containing \texttt{pages/} (page components), \texttt{components/} (reusable components), \texttt{store/} (Zustand state), and \texttt{api/} (API client). From the repository root, the overall project consists of four parts: \texttt{backend/} (FastAPI backend, with app/api, app/models, app/schemas, app/services, app/rag, app/core, and runtime data/ directories); \texttt{frontend/} (React frontend, with src/pages, src/components, src/store, and src/api); \texttt{data/products/} (sample e-commerce product data); and the root-level \texttt{start.bat} script for one-click startup on Windows.
+
+\subsection{RAG Pipeline Implementation}
+
+The key RAG pipeline flow is embodied in \texttt{backend/app/rag/chain.py}. The streaming generation function stream\_rag\_response implements the complete retrieve-then-generate workflow: it first calls the retriever to obtain the Top-5 similar document chunks, formats them to build a message list incorporating the system prompt, conversation history, and user query, and then uses LangChain's streaming interface to output tokens one by one, pushing source information upon completion.
+
+\subsection{API Design}
+
+The system exposes RESTful HTTP interfaces and an SSE endpoint for streaming QA. Main API endpoints are summarized in Table~\ref{tab:api}.
+
+\begin{table}[ht]
+\centering
+\caption{Main API Endpoints}
+\label{tab:api}
+\small
+\begin{tabular}{@{}p{0.40\textwidth}p{0.50\textwidth}@{}}
+\toprule
+\textbf{Endpoint} & \textbf{Description} \\
+\midrule
+\texttt{POST /api/auth/register} & User registration \\
+\texttt{POST /api/auth/login} & User login, returns JWT token \\
+\texttt{GET /api/chat/session} & Get current user session list \\
+\texttt{POST /api/chat/\{session\_id\}} & Submit QA request (SSE streaming) \\
+\texttt{GET /api/kb/documents} & Get knowledge-base document list (admin) \\
+\texttt{POST /api/kb/upload} & Upload and parse document (admin) \\
+\texttt{DELETE /api/kb/documents/\{doc\_id\}} & Delete document and clear vectors (admin) \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Deployment and Runtime Environment}
+
+The system has lightweight environment requirements. The backend requires Python 3.10 or later; the frontend requires Node.js 18 or later. LLM and embedding capabilities are provided through the Alibaba Cloud Bailian DashScope API, so a valid \texttt{DASHSCOPE\_API\_KEY} must be configured in the backend configuration file (\texttt{backend/.env}).
+
+Development and deployment steps are as follows: create a virtual environment in the \texttt{backend} directory, install dependencies from \texttt{requirements.txt}, and start via \texttt{uvicorn} (listening on port 8000 by default). In the \texttt{frontend} directory, run \texttt{npm install} and \texttt{npm run dev} (listening on port 5173 by default). The repository provides a \texttt{start.bat} one-click script that automatically installs dependencies and starts both services. A built-in administrator account is provided for first-time login and knowledge-base initialization. After deployment, the frontend and API documentation are accessible at ports 5173 and 8000, respectively.
+
+\subsection{Testing System}
+
+The system establishes comprehensive test coverage spanning functional, security, and performance dimensions. Functionally, RAG chain tests verify document formatting, source extraction, and prompt template completeness; splitter tests evaluate text segmentation behavior across different input scenarios; and configuration tests verify correct loading and attribute parsing. Security tests cover JWT token creation/decoding and bcrypt password hashing correctness. Performance testing uses Locust to construct simulated user loads with test questions. The entire test suite is organized under pytest, and code coverage is assessed via the coverage tool.
+
+\section{Application Effect Analysis}
+
+\subsection{System Functionality}
+
+After deployment, the system forms a complete functional closed loop around e-commerce product QA. On the knowledge side, administrators can upload product documents in multiple formats, and the system automatically performs parsing, segmentation, and vector indexing, supporting filtering by processing status and viewing documents by product category. On the QA side, users select a category and ask questions; the system retrieves relevant information from the knowledge base, generates natural and accurate answers via the LLM, and renders them in real time through streaming; each answer displays retrieved reference chunks below, including file name, similarity score, and text preview, with full original text available on click, enabling citation traceability. On the usage and security side, users can create multiple independent sessions, each maintaining its own conversation history with support for recovery and editing; administrators have full knowledge-base management privileges while ordinary users can only perform QA, establishing clear permission isolation. Additionally, answers use Markdown rendering, correctly displaying tables for product parameter comparisons and improving readability of structured information.
+
+\begin{figure}[ht]
+\centering
+\includegraphics[width=0.95\textwidth]{fig-kb-management.png}
+\caption{Knowledge-base management interface for administrators}
+\label{fig:kb-management}
+\end{figure}
+
+\begin{figure}[ht]
+\centering
+\includegraphics[width=0.95\textwidth]{fig-chat-response.png}
+\caption{Streaming QA interface with citation traceability}
+\label{fig:chat-response}
+\end{figure}
+
+\subsection{Retrieval Effectiveness}
+
+The system's retrieval performance in the e-commerce product scenario benefits from three design aspects. First, semantic similarity ranking uses cosine similarity of text-embedding-v2 vectors to sort candidate chunks, capturing semantic associations rather than relying on simple keyword matching. Second, the similarity threshold filter (0.4) effectively removes low-relevance chunks, reducing noise. Third, category filtering further narrows the retrieval scope when a product category is specified, improving precision.
+
+\subsection{System Performance}
+
+In terms of performance, end-to-end QA latency consists mainly of retrieval time and LLM generation time: the retrieval phase takes approximately 100--300 ms, while the generation phase depends on answer length, typically 2--10 seconds. With streaming output, users can see partial results as they are generated, significantly reducing perceived latency. For concurrency, the asynchronous architecture and semaphore control ensure stable operation under moderate concurrent loads; SQLite's WAL mode supports read-write concurrency, matching the load profile of small-to-medium applications. Regarding resource usage, ChromaDB builds vector indexes in memory; for a scale of several thousand document chunks, memory consumption is in the hundreds of MB range, which is economical.
+
+The above latency and resource figures come from internal functional validation and single-point measurements and serve to illustrate the engineering scale of the system. Limited by the absence of a public benchmark dataset, this paper does not present quantitative retrieval metrics such as recall rate or MRR in cross-comparison; such quantitative evaluation is planned as future work.
+
+\section{Challenges and Solutions}
+
+\subsection{Text Segmentation Granularity Optimization}
+
+Different document types and topics require different segmentation strategies. For example, product parameter tables are better suited to row-based segmentation, while product review articles benefit from paragraph-based segmentation. The system employs a RecursiveCharacterTextSplitter with multi-level separator priority configuration to adapt to different content types, while supporting configurable chunk size and overlap through configuration files.
+
+\subsection{Improving Retrieval Relevance}
+
+Simple similarity retrieval may recall semantically close but practically irrelevant passages. Future work can introduce a re-ranking mechanism, using a dedicated ranking model to re-sort initial retrieval results, further improving the relevance of the top-k results.
+
+\subsection{Vector Data Management}
+
+As the knowledge base scales up, ChromaDB's indexing performance and query speed may become bottlenecks. Consider migrating to specialized distributed vector databases such as Milvus or Weaviate, or introducing more efficient approximate nearest-neighbor algorithms such as HNSW.
+
+\subsection{Improving Generation Quality}
+
+The current system uses a static system prompt to constrain model behavior. Future work can explore dynamic prompt optimization, few-shot learning, and RLHF (Reinforcement Learning from Human Feedback) to further improve generation quality.
+
+\section{Conclusion}
+
+This paper designs and implements an e-commerce knowledge-base QA system based on the LangChain framework. The system integrates Alibaba Cloud Bailian's LLM and embedding model, uses ChromaDB as the vector database, and realizes a complete RAG pipeline from document ingestion and semantic retrieval to streaming QA. Overall, the system has the following strengths: it adopts a mainstream stack of FastAPI, React, and LangChain with a clear, maintainable, and extensible codebase; it covers multi-format document upload, multi-user and multi-conversation management, streaming QA, and citation traceability to meet enterprise-level requirements; it secures the system through JWT authentication and bcrypt password hashing, together with role-based permission isolation between administrators and ordinary users; and its streaming output, Markdown rendering, and source-citation presentation together improve the fluency and trustworthiness of the QA interaction.
+
+The system has been deployed and operated in an internal environment, verifying the effectiveness of RAG in e-commerce knowledge QA. Future work will focus on further improving retrieval quality, exploring multimodal knowledge retrieval, and reducing LLM inference costs.
+
+\begin{thebibliography}{9}
+\raggedright
+
+\bibitem{lewis2020retrieval} P. Lewis, E. Perez, A. Piktus, et al. Retrieval-augmented generation for knowledge-intensive NLP tasks[C]//Proceedings of the 34th International Conference on Neural Information Processing Systems. 2020: 9459-9474.
+
+\bibitem{asai2024self} A. Asai, Z. Wu, Y. Wang, et al. Self-RAG: Learning to Retrieve, Generate, and Critique through Self-Reflection[C]//International Conference on Learning Representations. 2024.
+
+\bibitem{xu2023recomp} F. Xu, W. Shi, E. Choi. RECOMP: Improving Retrieval-Augmented LMs with Compression and Selective Augmentation[EB/OL]. arXiv:2310.04408, 2023.
+
+\bibitem{chroma2024} Chroma. Chroma: The AI-native open-source embedding database[EB/OL]. https://docs.trychroma.com/, 2024.
+
+\bibitem{langchain2024} LangChain. LangChain Documentation[EB/OL]. https://python.langchain.com/, 2024.
+
+\end{thebibliography}
+
+\end{document}
