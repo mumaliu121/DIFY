@@ -74,7 +74,15 @@
   - Prompt 体系：`prompts/__init__.py` 暂为占位（阶段 5 的 few-shot 版本化管理留待扩展）；当前农业 SYSTEM_PROMPT 在 `rag/chain.py`
   - 遗留：DeepSeek/智谱 API key 尚未填入 `.env`（按 CLAUDE.md 约定阶段 5 再填）
 
-- [ ] 阶段 6：Streamlit 前端 + 图谱可视化（frontend_streamlit/pages/ 空目录）
+- [x] **阶段 6：Streamlit 前端 + 图谱可视化**（2026-12-01 完成）
+  - `frontend_streamlit/app.py`：入口 + 侧栏导航（后端地址/测试连接/登录 admin/123456）
+  - `frontend_streamlit/agrirag.py`：共享模块 —— HTTP 客户端、SSE 流式问答、Plotly 网络图（节点按 label 着色 / 边带关系 label / 按度数缩放）
+  - `frontend_streamlit/pages/qa.py`：智能问答（会话列表 + 新建/载入历史、SSE 流式渲染、引用文档/子图/引用校验展示）
+  - `frontend_streamlit/pages/graph.py`：实体搜索→勾选→子图可视化；问题驱动子图（GraphRAG 入口）；图谱统计
+  - `frontend_streamlit/pages/kb.py`：知识库管理（上传/列表/删除/重建索引/语义搜索，需 admin）
+  - `frontend_streamlit/requirements.txt` + `README.md`；启动：`streamlit run app.py`（默认 API 127.0.0.1:8000，可用 AGRIGRAPH_API 覆盖）
+  - 运行验证：本地 8501 端口可起，模块 import + Plotly figure 构建全通过
+
 - [ ] 阶段 7：压测、成本、部署文档（app/eval/ 空占位，无评测 runner；golden_set 已在 data/agri/eval/）
 
 ## 进度盘点备忘（2026-11-30）

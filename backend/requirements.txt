@@ -14,8 +14,11 @@ python-multipart==0.0.18
 
 langchain==0.3.13
 langchain-community==0.3.13
-langchain-chroma==0.2.1
 langchain-openai==0.3.0
+# 注：本机实测可用的是带预编译 wheel 的 chromadb 1.x 系（chroma-hnswlib 有预编译 Rust wheel，
+# 免本地 C 工具链）。若环境缺少 C 编译器，可改用下面一组：
+#   chromadb>=1.5.0, langchain-chroma>=1.2.0（已验证 1.5.9 / 1.2.0 可装可跑）
+langchain-chroma>=0.2.1
 
 dashscope==1.20.0
 
@@ -23,6 +26,8 @@ pypdf2==3.0.1
 python-docx==1.1.2
 openpyxl==3.1.5
 
+# 默认 0.5.23（旧版，需要本地 C 工具链编译 chroma-hnswlib）；
+# 无 C 编译器时改为 chromadb>=1.5.0（预编译 Rust wheel）
 chromadb==0.5.23
 
 httpx==0.28.1
