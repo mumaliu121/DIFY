@@ -92,6 +92,13 @@
 - 惰性导入约定：`vector_store`（chromadb）相关 import 已从 `chain.py / kb_service.py / rag_service.py / kb.py` 顶层移到函数内，避免 chromadb 不可用时连坐整个 FastAPI 应用
 - 遗留环境项：重建可用 venv（或带 C 工具链 / 预编译 wheel 的 Python）装齐 requirements；`docker compose up -d neo4j` 起图数据库
 
+## LLM 接入备忘（2026-12-01）
+
+- **默认 provider 已切到 Agnes AI**（`.env` 中 `DEFAULT_LLM_PROVIDER=agnes`；网关在 `config.py LLM_PROVIDERS` + `llm/__init__.py` 注册了 `agnes`，`AGNES_API_KEY` 走环境变量）
+- 网关接线验证通过：`list_providers()` 显示 agnes `configured: True`，模型 `agnes-3.0-flash`、base `apihub.agnes-ai.com/v1` 解析正确
+- **当前阻塞**：agnes 调用返回 `401 Invalid token`（raw HTTP + openai SDK 均复现，/models 也 401）——Agnes 账户余额 $0.00，平台对无余额/未开通请求统一报 "Invalid token"。需确认账户可访问模型后，AGNES_API_KEY 填入 `backend/.env`（gitignored，勿提交）即可
+- 真实 key 只存 `backend/.env`；`backend/.env.example` 仅放占位符 `AGNES_API_KEY=sk-xxx`
+
 ## DVC 数据管理
 
 - `data/agri`（57 文档 + kg_seed + 评测集 + 同义词）由 DVC 跟踪，元文件：`data/agri.dvc`
