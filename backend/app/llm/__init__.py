@@ -27,6 +27,7 @@ _PROVIDER_KEY_ENV = {
     "qwen": "DASHSCOPE_API_KEY",
     "deepseek": "DEEPSEEK_API_KEY",
     "zhipu": "ZHIPU_API_KEY",
+    "agnes": "AGNES_API_KEY",
 }
 
 

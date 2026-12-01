@@ -59,6 +59,17 @@ class Settings(BaseSettings):
                 "answer": "glm-4-plus",
                 "long_doc": "glm-4-long"
             }
+        },
+        "agnes": {
+            "api_key": "",
+            "base_url": "https://apihub.agnes-ai.com/v1",
+            "default_model": "agnes-2.5-flash",
+            "routing": {
+                "intent": "agnes-2.5-flash",
+                "extract": "agnes-2.5-flash",
+                "answer": "agnes-3.0-flash",
+                "long_doc": "agnes-3.0-flash"
+            }
         }
     })
     DEFAULT_LLM_PROVIDER: str = "qwen"
