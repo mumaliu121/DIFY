@@ -43,12 +43,46 @@
   - 修复阶段 0 遗留：kb_service/rag_service/api/schemas 全链路 product_category → crop 统一
   - **数据管理改用 DVC**（v3.67.1，位于 D:\miniconda\Scripts\dvc.exe）
 
-- [ ] 阶段 2：知识图谱建设
-- [ ] 阶段 3：RAG 增强
-- [ ] 阶段 4：GraphRAG 融合 + 引用校验
-- [ ] 阶段 5：多模型网关 + Prompt 体系
-- [ ] 阶段 6：Streamlit 前端 + 图谱可视化
-- [ ] 阶段 7：压测、成本、部署文档
+- [x] **阶段 2：知识图谱建设**（代码主体 2026-11-29 已实现，2026-11-30 收尾）
+  - `kg/schema.py`：本体（19 实体类型 + 24 关系 + Neo4j 约束/索引 + `is_valid_triple_shape` 三元组形状校验 + 高风险字段白名单）
+  - `kg/store.py`：Neo4j Driver 单例、幂等约束初始化、MERGE 批量读写（统一 `:Entity` 标签 + `:REL` 关系）、1-N 跳子图、统计
+  - `kg/entity_link.py`：两级实体链接（token 名称匹配 + Symptom 扫描 + crop 兜底种子）
+  - `kg/extractor.py`：LLM 三元组抽取（候选）+ 规则校验（本体形状/置信度阈值/剂量·PHI 白名单）
+  - `kg/subgraph.py`：意图过滤子图检索（disease_pest/water_fertilizer/standard_policy）+ 子图→LLM 上下文格式化 + 优雅降级
+  - `api/kg.py`：/api/kg/health | entities | subgraph | query | stats
+  - `schemas/answer.py`：KG 端点 schema + 答案/引用 schema
+  - ✅ 收尾修复（2026-11-30）：`scripts/load_sample_data.py` 的 Neo4j 入库改为调用 `kg/store.seed_graph`（原先裸 Cypher 无 `:Entity` 标签、无约束，与 store 查询不一致）
+
+- [x] **阶段 3：RAG 增强**（2026-11-30 完成）
+  - `rag/hybrid.py`：混合检索 —— 向量路 + BM25 路（rank-bm25，中文 bigram）→ RRF 融合（`RRF_K`）→ 可选 Reranker（BGE，API/本地双通道，未配置自动降级为 RRF）
+  - 查询改写：`expand_query_with_synonyms` 用 `data/agri/synonyms.json` 口语→术语扩展
+  - `rag/chain.py` 检索入口改为 `_retrieve_docs`（混合优先，失败降级纯向量）
+  - BM25 语料从 ChromaDB 全量构建、进程内缓存；`api/kb.py /reindex` 后自动 `rebuild_bm25`
+  - `vector_store.py` 在 chromadb C 扩展不可用环境做了惰性导入隔离（顶层 import 不再连坐整个 app）
+
+- [x] **阶段 4：GraphRAG 融合 + 引用校验**（2026-11-30 完成）
+  - `kg/intent.py`：关键词意图识别（disease_pest / water_fertilizer / standard_policy），驱动子图关系过滤
+  - `rag/chain.py` `_get_kg_context`：意图 → 子图 → LLM 上下文，图谱不可用时优雅降级
+  - `rag/citation.py`：高风险字段（剂量/PHI）溯源校验 —— 答案中的 PHI/剂量必须能在图谱或参考文档中找到，否则标记 `unverified`
+  - 流式端点新增 `citation` SSE 事件；`generate_rag_response` 返回 `citation` 字段
+  - 收尾修复：`kg/store.py` 补 `_row_to_rel`（原缺失导致 `get_subgraph` 运行期 `NameError`）；`entity_link.extract_keywords_from_query` 改为 2/3/4-gram 滑窗（原正则把整句无标点中文当一个 token）
+
+- [x] **阶段 5：多模型网关 + Prompt 体系**（2026-11-30 完成）
+  - `llm/__init__.py`：provider 路由（qwen/deepseek/zhipu，均 OpenAI 兼容）+ 按用途路由（intent/extract/answer/long_doc）+ API key 注入（环境变量 > LLM_PROVIDERS 内联 > .env 兜底）
+  - `chain.get_llm / get_llm_by_provider / get_default_llm` 全部委托网关，消除原 `NotImplementedError`
+  - `api/system.py` 新增 `GET /api/system/providers`（网关配置可见性）
+  - Prompt 体系：`prompts/__init__.py` 暂为占位（阶段 5 的 few-shot 版本化管理留待扩展）；当前农业 SYSTEM_PROMPT 在 `rag/chain.py`
+  - 遗留：DeepSeek/智谱 API key 尚未填入 `.env`（按 CLAUDE.md 约定阶段 5 再填）
+
+- [ ] 阶段 6：Streamlit 前端 + 图谱可视化（frontend_streamlit/pages/ 空目录）
+- [ ] 阶段 7：压测、成本、部署文档（app/eval/ 空占位，无评测 runner；golden_set 已在 data/agri/eval/）
+
+## 进度盘点备忘（2026-11-30）
+
+- 阶段 2–5 代码全部落地，`backend/tests/` 74 项单测全绿（含阶段 3/4/5 新增 15 项）；`app.main` 可整体导入（28 条路由）
+- 验证边界：Neo4j / ChromaDB 实际链路未跑通——本机 Docker 未启动、chromadb 的 C 扩展（chroma-hnswlib）编译失败。混合检索/图谱入库只做代码级检查，启动服务前需先解决这两项
+- 惰性导入约定：`vector_store`（chromadb）相关 import 已从 `chain.py / kb_service.py / rag_service.py / kb.py` 顶层移到函数内，避免 chromadb 不可用时连坐整个 FastAPI 应用
+- 遗留环境项：重建可用 venv（或带 C 工具链 / 预编译 wheel 的 Python）装齐 requirements；`docker compose up -d neo4j` 起图数据库
 
 ## DVC 数据管理
 
@@ -97,3 +131,7 @@ data/agri/                    # 示例文档
 3. Neo4j 默认密码 `your_password`，生产环境需修改
 4. ChromaDB 集合从 `ecommerce_kb` 改为 `agri_kb`，旧数据不兼容
 5. Streamlit 前端目录 `frontend_streamlit/` 尚未实现（阶段 6）
+
+## 工作约定
+
+- **每完成一个阶段，立即更新上方「阶段完成状态」对应条目**（勾选、补文件清单、标注日期与遗留项），保持进度记录与代码一致

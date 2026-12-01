@@ -1,5 +1,5 @@
 """
-系统 API — 健康检查
+系统 API — 健康检查 + 多模型网关状态
 """
 
 from fastapi import APIRouter
@@ -18,5 +18,17 @@ async def health_check():
         "dashscope": "configured" if settings.DASHSCOPE_API_KEY else "not_configured",
         "chromadb": settings.CHROMA_PERSIST_DIR,
         "database": settings.DATABASE_URL.split("://")[0],
+        "kg_enabled": settings.KG_ENABLE,
+        "hybrid_enable": settings.HYBRID_ENABLE,
     }
     return health
+
+
+@router.get("/api/system/providers")
+async def llm_providers():
+    """多模型网关状态 — 各 provider 是否配置了可用 API key（阶段 5）"""
+    from app.llm import list_providers
+    return {
+        "default_provider": settings.DEFAULT_LLM_PROVIDER,
+        "providers": list_providers(),
+    }

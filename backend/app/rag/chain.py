@@ -9,7 +9,7 @@ LangChain RAG 链 — 设施番茄农技助手
 from langchain_openai import ChatOpenAI
 from langchain_core.messages import HumanMessage, SystemMessage, AIMessage
 from app.config import settings
-from app.rag.retriever import retrieve_with_scores
+from app.llm import get_llm as gateway_get_llm, get_llm_by_provider as gateway_get_llm_by_provider
 from typing import AsyncIterator, Optional, Dict, Any, List
 
 # === 阶段 0：农业系统 Prompt 骨架 ===
@@ -80,22 +80,18 @@ def format_kg_subgraph(subgraph: Dict[str, Any]) -> str:
 
 
 def get_llm() -> ChatOpenAI:
-    """获取默认 LLM（DashScope Qwen）"""
-    return ChatOpenAI(
-        model=settings.LLM_MODEL,
-        api_key=settings.DASHSCOPE_API_KEY,
-        base_url=settings.DASHSCOPE_API_BASE,
-        temperature=settings.LLM_TEMPERATURE,
-        streaming=True,
-    )
+    """获取默认 LLM（走多模型网关，默认 provider = qwen）"""
+    return gateway_get_llm_by_provider(None)
+
+
+def get_default_llm(streaming: bool = True) -> ChatOpenAI:
+    """默认 provider 的 LLM（别名，供 chain 内部调用）"""
+    return gateway_get_llm_by_provider(None, streaming=streaming)
 
 
 def get_llm_by_provider(provider: Optional[str] = None) -> ChatOpenAI:
-    """根据 provider 名称获取 LLM（阶段 5 完整实现）"""
-    if not provider or provider == "qwen":
-        return get_llm()
-    # 阶段 5 会实现完整的 provider 路由
-    raise NotImplementedError(f"Provider '{provider}' not yet implemented (stage 5)")
+    """根据 provider 名称获取 LLM（委托多模型网关，阶段 5）"""
+    return gateway_get_llm_by_provider(provider)
 
 
 def _build_messages(
@@ -117,36 +113,60 @@ def _build_messages(
     return msgs
 
 
+async def _retrieve_docs(question: str, crop: Optional[str],
+                         growth_stage: Optional[str]) -> list:
+    """检索文档片段：默认走混合检索（向量+BM25+RRF+可选Reranker），
+    混合检索不可用时降级为纯向量检索。返回 (Document, score) 列表。"""
+    try:
+        from app.rag.hybrid import hybrid_retrieve
+        return await hybrid_retrieve(question, crop=crop, growth_stage=growth_stage)
+    except Exception as e:
+        print(f"[Chain] 混合检索降级为纯向量: {e}")
+        from app.rag.retriever import retrieve_with_scores
+        return await retrieve_with_scores(question)
+
+
+async def _get_kg_context(question: str, crop: Optional[str]) -> str:
+    """阶段 4：GraphRAG 融合 — 取子图 + 意图过滤 + 格式化。不可用时返回占位。"""
+    if not settings.KG_ENABLE:
+        return "(图谱功能已关闭)"
+    try:
+        from app.kg.subgraph import get_subgraph_for_query
+        from app.kg.intent import detect_intent
+        intent = detect_intent(question)
+        kg_subgraph = await get_subgraph_for_query(question, crop=crop, intent=intent)
+        return format_kg_subgraph(kg_subgraph)
+    except Exception as e:
+        print(f"[Chain] 图谱上下文获取失败: {e}")
+        return "(图谱模块不可用)"
+
+
 async def generate_rag_response(
     question: str,
     chat_history: Optional[list] = None,
     crop: Optional[str] = None,
     growth_stage: Optional[str] = None,
 ) -> dict:
-    """非流式 RAG 问答"""
-    from app.rag.retriever import retrieve_with_scores as _retrieve
-
-    docs_with_scores = await _retrieve(question)
+    """非流式 RAG 问答（混合检索 + GraphRAG 融合 + 引用校验）"""
+    docs_with_scores = await _retrieve_docs(question, crop, growth_stage)
     context, sources = format_docs_with_sources(docs_with_scores)
+    kg_context = await _get_kg_context(question, crop)
 
-    # 阶段 4：GraphRAG 融合
-    kg_context = "(图谱功能待实现)"
-    if settings.KG_ENABLE:
-        try:
-            from app.kg.subgraph import get_subgraph_for_query
-            kg_subgraph = await get_subgraph_for_query(question, crop=crop)
-            kg_context = format_kg_subgraph(kg_subgraph)
-        except (ImportError, Exception):
-            kg_context = "(图谱模块未加载)"
-
-    llm = get_llm()
+    llm = get_default_llm()
     messages = _build_messages(context, kg_context, question, chat_history or [])
     response = await llm.ainvoke(messages)
+    answer_text = response.content
+
+    # 阶段 4：引用校验（高风险剂量/PHI 溯源）
+    from app.rag.citation import verify_citations
+    citation = verify_citations(answer_text, kg_subgraph=None, doc_context=context)
+
     return {
-        "answer": response.content,
+        "answer": answer_text,
         "sources": sources,
         "context": context,
         "kg_context": kg_context,
+        "citation": citation,
     }
 
 
@@ -156,24 +176,15 @@ async def stream_rag_response(
     crop: Optional[str] = None,
     growth_stage: Optional[str] = None,
 ) -> AsyncIterator[Dict[str, Any]]:
-    """流式 RAG 问答（SSE 事件流）"""
-    from app.rag.retriever import retrieve_with_scores as _retrieve
-
-    docs_with_scores = await _retrieve(question)
+    """流式 RAG 问答（SSE 事件流，混合检索 + GraphRAG + 引用校验）"""
+    docs_with_scores = await _retrieve_docs(question, crop, growth_stage)
     context, sources = format_docs_with_sources(docs_with_scores)
 
     # 阶段 4：GraphRAG 融合
-    kg_context = "(图谱功能待实现)"
-    if settings.KG_ENABLE:
-        try:
-            from app.kg.subgraph import get_subgraph_for_query
-            kg_subgraph = await get_subgraph_for_query(question, crop=crop)
-            kg_context = format_kg_subgraph(kg_subgraph)
-            yield {"type": "kg_subgraph", "kg_context": kg_context}
-        except (ImportError, Exception):
-            kg_context = "(图谱模块未加载)"
+    kg_context = await _get_kg_context(question, crop)
+    yield {"type": "kg_subgraph", "kg_context": kg_context}
 
-    llm = get_llm()
+    llm = get_default_llm()
     messages = _build_messages(context, kg_context, question, chat_history or [])
 
     full_response = ""
@@ -182,5 +193,10 @@ async def stream_rag_response(
             full_response += chunk.content
             yield {"type": "token", "content": chunk.content}
 
+    # 阶段 4：引用校验（高风险剂量/PHI 溯源）
+    from app.rag.citation import verify_citations
+    citation = verify_citations(full_response, kg_subgraph=None, doc_context=context)
+
     yield {"type": "sources", "sources": sources}
+    yield {"type": "citation", "citation": citation}
     yield {"type": "done", "full_response": full_response}

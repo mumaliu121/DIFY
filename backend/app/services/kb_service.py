@@ -9,8 +9,8 @@ from fastapi import HTTPException, status
 from app.models.knowledge_document import KnowledgeDocument
 from app.models.user import User
 from app.schemas.kb import DocumentItem, KBStatsResponse, KBSearchResult
-from app.rag.retriever import retrieve_similar_chunks
-from app.rag.vector_store import get_vectorstore
+# 注意：不在顶层 import retriever/vector_store（其依赖 chromadb 的 C 扩展，
+# 在部分环境编译失败会导致整个 app 连坐不可导入）。按需惰性导入。
 import os
 import time
 

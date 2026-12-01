@@ -11,6 +11,7 @@ from app.api.auth import router as auth_router
 from app.api.conversations import router as conversations_router
 from app.api.chat import router as chat_router
 from app.api.kb import router as kb_router
+from app.api.kg import router as kg_router
 from app.api.system import router as system_router
 
 
@@ -56,6 +57,7 @@ app.include_router(auth_router)
 app.include_router(conversations_router)
 app.include_router(chat_router)
 app.include_router(kb_router)
+app.include_router(kg_router)
 app.include_router(system_router)
 
 

@@ -9,8 +9,8 @@ class TestSettings:
     """配置管理 — 环境变量和默认值"""
 
     def test_默认值_正确设置(self):
-        """场景：检查关键默认配置项"""
-        assert settings.APP_NAME == "E-Commerce RAG Knowledge Base"
+        """场景：检查关键默认配置项（农业场景 AgriGraph Copilot）"""
+        assert settings.APP_NAME == "AgriGraph Copilot"
         assert settings.LLM_MODEL == "qwen-plus"
         assert settings.EMBEDDING_MODEL == "text-embedding-v2"
         assert settings.LLM_TEMPERATURE == 0.3
@@ -59,4 +59,4 @@ class TestSettings:
     def test_ChromaDB_配置正确(self):
         """场景：ChromaDB 持久化目录和集合名配置正确"""
         assert settings.CHROMA_PERSIST_DIR == "./data/chromadb"
-        assert settings.CHROMA_COLLECTION_NAME == "ecommerce_kb"
+        assert settings.CHROMA_COLLECTION_NAME == "agri_kb"

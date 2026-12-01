@@ -1,4 +1,4 @@
-"""
+﻿"""
 RAG 编排服务 — 文档摄入、检索、生成的全流程协调
 """
 
@@ -10,11 +10,21 @@ import os
 
 from app.rag.loader import load_document
 from app.rag.splitter import get_text_splitter
-from app.rag.vector_store import get_vectorstore, reset_vectorstore
-from app.rag.retriever import retrieve_similar_chunks, retrieve_with_scores
-from app.rag.chain import stream_rag_response, generate_rag_response
+# 注意：不在顶层 import vector_store/retriever（其依赖 chromadb C 扩展，
+# 部分环境编译失败会连坐整个 app）。用到时在函数内惰性导入。
 from app.models.knowledge_document import KnowledgeDocument
 from app.config import settings
+
+
+def _get_vectorstore():
+    """惰性获取向量存储（隔离 chromadb 依赖的导入期风险）"""
+    from app.rag.vector_store import get_vectorstore
+    return get_vectorstore()
+
+
+def __reset_vectorstore():
+    from app.rag.vector_store import reset_vectorstore
+    _reset_vectorstore()
 
 
 def _compute_chunk_hash(text: str) -> str:
@@ -59,7 +69,7 @@ async def ingest_document(
             })
 
         # 4. 存储到 ChromaDB（分批 embedding）
-        vectorstore = get_vectorstore()
+        vectorstore = _get_vectorstore()
         batch_size = 25  # 百炼 API 单批次限制
         for i in range(0, len(chunks), batch_size):
             batch = chunks[i:i + batch_size]
@@ -94,7 +104,7 @@ async def ingest_document(
 
 async def delete_kb_document_chunks(kb_doc_id: int) -> None:
     """删除指定知识文档的所有 ChromaDB 向量"""
-    vectorstore = get_vectorstore()
+    vectorstore = _get_vectorstore()
     # ChromaDB 按 metadata 过滤删除
     collection = vectorstore._collection
     collection.delete(where={"kb_doc_id": kb_doc_id})
@@ -115,8 +125,8 @@ async def rebuild_index(db: AsyncSession) -> int:
         return 0
 
     # 重置向量存储
-    reset_vectorstore()
-    vectorstore = get_vectorstore()
+    _reset_vectorstore()
+    vectorstore = _get_vectorstore()
 
     # 重新摄入
     total_chunks = 0
@@ -161,3 +171,4 @@ async def rebuild_index(db: AsyncSession) -> int:
 
     await db.flush()
     return total_chunks
+

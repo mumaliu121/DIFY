@@ -119,59 +119,20 @@ def ingest_docs() -> int:
 
 
 def seed_neo4j() -> tuple:
-    """将 kg_seed.json 写入 Neo4j"""
+    """将 kg_seed.json 写入 Neo4j（统一走 kg/store：幂等约束 + :Entity 统一标签）
+
+    注意：不再用裸 Cypher 直接 MERGE——旧实现写入的节点没有 :Entity 标签、
+    关系也不是 :REL 类型，导致 kg/store 的子图查询与实体链接全部查不到。
+    """
     sys.path.insert(0, str(BACKEND))
-    from neo4j import GraphDatabase
-    from app.config import settings
+    from app.kg import store
 
     seed = json.loads((AGRI / "kg_seed.json").read_text(encoding="utf-8"))
-
-    driver = GraphDatabase.driver(
-        settings.NEO4J_URI,
-        auth=(settings.NEO4J_USER, settings.NEO4J_PASSWORD),
-    )
-    with driver.session() as session:
-        # 建索引
-        session.run(
-            "CREATE INDEX entity_lookup IF NOT EXISTS "
-            "FOR (e) ON (e.label, e.name)"
-        )
-        # 写实体
-        for e in seed["entities"]:
-            session.run(
-                """
-                MERGE (n {id: $id})
-                SET n.label = $label, n.name = $name,
-                    n.properties = $props, n.source = $source,
-                    n.confidence = $conf, n.version = $ver
-                """,
-                id=e["id"], label=e["label"], name=e["name"],
-                props=e.get("properties", {}), source=e.get("source", "seed"),
-                conf=e.get("confidence", 0.9), ver=e.get("version", "1.0.0"),
-            )
-        # 写三元组
-        for t in seed["triples"]:
-            session.run(
-                """
-                MATCH (a {id: $src}), (b {id: $dst})
-                MERGE (a)-[r:$rel]->(b)
-                SET r.id = $tid, r.properties = $props,
-                    r.source_doc_id = $sdoc, r.confidence = $conf, r.version = $ver
-                """,
-                src=t["source"], dst=t["target"], rel=t["relation"],
-                tid=t["id"], props=t.get("properties", {}),
-                sdoc=t.get("source_doc_id", "seed"),
-                conf=t.get("confidence", 0.9), ver=t.get("version", "1.0.0"),
-            )
-        # 统计
-        stats = session.run(
-            "MATCH (n) RETURN count(n) AS nodes; "
-            "MATCH ()-[r]->() RETURN count(r) AS rels;"
-        ).data()
-    driver.close()
-    print(f"[kg] Neo4j 入库完成: 实体 {seed['stats']['entity_count']}，三元组 {seed['stats']['triple_count']}")
-    print(f"[kg] Neo4j 实际: {stats}")
-    return seed["stats"]["entity_count"], seed["stats"]["triple_count"]
+    ent, tri = store.seed_graph(seed)
+    stats = store.get_stats()
+    print(f"[kg] Neo4j 入库完成: 实体 {ent}，三元组 {tri}（种子文件含 {len(seed['entities'])} 实体 / {len(seed['triples'])} 三元组）")
+    print(f"[kg] Neo4j 实际统计: {stats}")
+    return ent, tri
 
 
 def main():

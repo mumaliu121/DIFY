@@ -13,7 +13,7 @@ from app.services.rag_service import ingest_document, rebuild_index
 from app.schemas.kb import DocumentListResponse, DocumentItem, KBStatsResponse, KBSearchResponse, KBSearchResult
 from app.schemas.auth import MessageResponse
 from app.config import settings
-from app.rag.retriever import retrieve_similar_chunks
+# 注意：不在顶层 import retriever（其依赖 chromadb C 扩展，部分环境不可用会连坐）
 import os
 import uuid
 from typing import Optional
@@ -170,6 +170,13 @@ async def reindex(
 ):
     """重建全量索引"""
     total = await rebuild_index(db)
+    # 文档变更后刷新 BM25 关键词索引（混合检索）
+    try:
+        import asyncio
+        from app.rag.hybrid import rebuild_bm25
+        await asyncio.to_thread(rebuild_bm25)
+    except Exception as e:
+        print(f"[KB] BM25 索引刷新失败（不影响向量索引）: {e}")
     return MessageResponse(message=f"重建索引完成，共处理 {total} 个文本块")
 
 
@@ -190,6 +197,7 @@ async def kb_search(
     current_user: User = Depends(get_admin_user),
 ):
     """直接语义搜索知识库（调试用），category 匹配 crop"""
+    from app.rag.retriever import retrieve_similar_chunks
     docs = await retrieve_similar_chunks(q, top_k=top_k, crop=category)
     results = [
         KBSearchResult(

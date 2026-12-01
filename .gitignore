@@ -3,6 +3,7 @@ __pycache__/
 *.py[cod]
 *.so
 venv/
+.venv312/
 *.egg-info/
 dist/
 build/
@@ -32,6 +33,7 @@ neo4j-data/
 .idea/
 *.swp
 *.swo
+*.code-workspace
 
 # OS
 Thumbs.db
