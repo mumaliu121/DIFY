@@ -162,12 +162,16 @@ def seed_graph(seed: Dict[str, Any]) -> Tuple[int, int]:
 # ============================================================
 
 def find_entities(name_query: str, label: Optional[str] = None, limit: int = 10) -> List[Dict[str, Any]]:
-    """按名称模糊查实体（实体链接的基础）"""
+    """按名称模糊查实体（实体链接的基础）
+
+    label 大小写不敏感：本体里是 Crop/Disease/Pesticide 这类首字母大写，
+    而前端下拉/调用方常传小写 crop/disease，此前精确匹配导致「选了类型就查不到」。
+    """
     driver = get_driver()
     cypher = "MATCH (n:Entity) WHERE toLower(n.name) CONTAINS toLower($q)"
     params: Dict[str, Any] = {"q": name_query}
     if label:
-        cypher += " AND n.label = $label"
+        cypher += " AND toLower(n.label) = toLower($label)"
         params["label"] = label
     cypher += " RETURN n LIMIT $limit"
     params["limit"] = limit
@@ -191,28 +195,21 @@ def get_subgraph(entity_ids: List[str], hops: int = 2, rel_types: Optional[List[
         params["rels"] = rel_types
 
     if rel_types:
-        # 带关系过滤：节点 = 过滤后关系的两端 ∪ 种子节点
+        # 带关系类型过滤：关系类型谓词放在 MATCH 的关系模式内（any()），
+        # 变量长路径 + 顶层 WHERE 在 Neo4j 里语法非法（UNWIND 后不能再 WHERE 过滤 rel）
+        pred = f"any(t IN relationships(p) WHERE t.type IN $rels)"
         node_cypher = f"""
         MATCH p = (a:Entity)-[rr:REL*1..{hops}]-(b:Entity)
-        WHERE a.id IN $ids
-        UNWIND relationships(p) AS rel
-        WHERE rel.type IN $rels
-        WITH DISTINCT startNode(rel), endNode(rel)
-        RETURN startNode(rel) AS n
-        UNION
-        WITH DISTINCT startNode(rel), endNode(rel)
-        RETURN endNode(rel) AS n
-        UNION
-        MATCH (s:Entity)
-        WHERE s.id IN $ids
-        RETURN s AS n
+        WHERE a.id IN $ids AND ({pred})
+        UNWIND nodes(p) AS n
+        RETURN DISTINCT n
         """
         rel_cypher = f"""
         MATCH p = (a:Entity)-[rr:REL*1..{hops}]-(b:Entity)
-        WHERE a.id IN $ids
+        WHERE a.id IN $ids AND ({pred})
         UNWIND relationships(p) AS rel
-        WHERE rel.type IN $rels
         WITH DISTINCT rel, startNode(rel) AS sn, endNode(rel) AS en
+        WHERE rel.type IN $rels
         RETURN rel, sn, en
         LIMIT $limit
         """

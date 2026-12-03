@@ -32,11 +32,23 @@ _PROVIDER_KEY_ENV = {
 
 
 def _resolve_api_key(provider: str, cfg: Dict[str, Any]) -> str:
-    """按优先级解析 provider 的 API key"""
+    """按优先级解析 provider 的 API key。
+
+    顺序：
+      1. 环境变量 / Settings 字段（*_API_KEY，来自 .env 或 process env）
+      2. provider 配置内联的 api_key（LLM_PROVIDERS JSON）
+      3. qwen 兜底 DASHSCOPE_API_KEY
+    说明：AGNES/DEEPSEEK/ZHIPU 的 key 已声明为 Settings 字段（见 config.py），
+    .env 加载后存于 settings，这里直接读，避免依赖 pydantic 是否导出到 OS env。
+    """
     import os
 
     env_name = _PROVIDER_KEY_ENV.get(provider)
     if env_name:
+        # 优先 Settings 字段（.env 已解析进 settings）
+        settings_val = getattr(settings, env_name, "")
+        if settings_val:
+            return settings_val
         env_val = os.environ.get(env_name) or _env_from_dotenv(env_name)
         if env_val:
             return env_val

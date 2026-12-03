@@ -32,7 +32,7 @@ def _collect_kg_values(kg_subgraph: Optional[Dict[str, Any]]) -> Dict[str, set]:
         if "dose" in props:
             out["dose"].add(str(props["dose"]))
     for node in kg_subgraph.get("nodes", []):
-        if node.get("label") == "Pesticide":
+        if str(node.get("label", "")).lower() == "pesticide":
             out["pesticide"].add(node.get("name", ""))
         for p in (node.get("properties", {}) or {}).items():
             if p[0] == "phi_days":

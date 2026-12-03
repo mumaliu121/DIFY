@@ -60,6 +60,26 @@ app.include_router(kb_router)
 app.include_router(kg_router)
 app.include_router(system_router)
 
+# ============================================================
+# Web 前端（零构建单页应用）—— frontend_web/ 下的 index.html / app.js / style.css
+# 访问 http://127.0.0.1:8000/ ；静态资源挂到 /static 下
+# 注意：mount 放在所有 API 路由之后，避免抢走 /api/* 的匹配
+# ============================================================
+from pathlib import Path
+
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
+
+WEB_DIR = Path(__file__).resolve().parents[2] / "frontend_web"
+if WEB_DIR.is_dir():
+    app.mount("/static", StaticFiles(directory=str(WEB_DIR)), name="static")
+
+    @app.get("/", include_in_schema=False)
+    async def web_index():
+        """Web 前端入口"""
+        return FileResponse(WEB_DIR / "index.html")
+
+
 
 if __name__ == "__main__":
     import uvicorn

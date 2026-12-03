@@ -196,16 +196,26 @@ async def kb_search(
     top_k: int = Query(5, ge=1, le=20),
     current_user: User = Depends(get_admin_user),
 ):
-    """直接语义搜索知识库（调试用），category 匹配 crop"""
-    from app.rag.retriever import retrieve_similar_chunks
-    docs = await retrieve_similar_chunks(q, top_k=top_k, crop=category)
+    """直接检索知识库（调试用）—— 走与问答一致的混合检索（向量 + BM25 + RRF），
+    category 匹配 crop；混合检索不可用时退回纯向量检索。"""
+    from app.rag.hybrid import hybrid_retrieve
+
+    try:
+        hits = await hybrid_retrieve(q, top_k=top_k, crop=category)
+    except Exception as exc:
+        print(f"[KB] 混合检索失败，退回纯向量: {exc}")
+        from app.rag.retriever import retrieve_similar_chunks
+
+        docs = await retrieve_similar_chunks(q, top_k=top_k, crop=category)
+        hits = [(doc, 0.0) for doc in docs]
+
     results = [
         KBSearchResult(
             chunk_text=doc.page_content[:500],
             filename=doc.metadata.get("filename", "未知"),
-            similarity_score=0.0,  # 简化版不返回分数
+            similarity_score=round(float(score), 4),
             metadata=doc.metadata,
         )
-        for doc in docs
+        for doc, score in hits
     ]
     return KBSearchResponse(results=results)

@@ -26,13 +26,18 @@ def _entity_search_block():
     st.subheader("1. 实体搜索 + 子图")
     c1, c2 = st.columns([3, 1])
     q = c1.text_input("实体名称 / 关键词", placeholder="例如：晚疫病 或 番茄")
+    # 本体里实体类型是首字母大写（schema.ENTITY_LABELS），与图谱一致
+    labels = [
+        "Crop", "Disease", "Pest", "Symptom", "Pesticide", "Fertilizer",
+        "Practice", "Standard", "Soil", "Weather", "Variety", "GrowthStage",
+        "Pathogen", "Nutrient", "Region", "Season", "ActiveIngredient",
+        "MonitoringDevice", "PhysiologicalDisorder",
+    ]
     label = c2.selectbox(
         "限定类型（可选）",
-        ["不限"] + [
-            "crop", "disease", "pest", "symptom", "pesticide",
-            "fertilizer", "irrigation", "standard", "soil", "practice",
-        ],
+        ["不限"] + labels,
         index=0,
+        format_func=lambda x: x if x == "不限" else agrirag.LABEL_CN.get(x.lower(), x),
     )
     limit = st.slider("返回数量", 1, 30, 10)
 
@@ -47,9 +52,11 @@ def _entity_search_block():
 
         # 显示候选，让用户勾选
         st.markdown("### 命中实体（勾选后取子图）")
-        opts = {str(r.get("id")): f"{r.get('name')}  ({r.get('label')})" for r in rows}
+        opts = {str(r.get("id")): f"{r.get('name')}  ({agrirag.LABEL_CN.get(str(r.get('label')).lower(), r.get('label'))})" for r in rows}
         checked = st.multiselect("选择实体", list(opts.keys()), format_func=lambda k: opts[k],
                                 default=list(opts.keys())[:5])
+
+        sub = None
         if checked and st.button("取子图可视化", key="subbtn"):
             ids = ",".join(checked)
             hops = st.slider("跳数", 1, 3, 2, key="hops")
@@ -58,8 +65,9 @@ def _entity_search_block():
                 agrirag.render_subgraph(sub)
                 with st.expander("查看原始 JSON"):
                     st.json(sub)
-        # 保存勾选结果供下方展开
-        st.session_state["_last_subgraph"] = sub if checked else None
+
+        # 保存勾选结果供下方展开（此前 checked 为空时会 NameError）
+        st.session_state["_last_subgraph"] = sub
 
 
 def _query_driven_block():

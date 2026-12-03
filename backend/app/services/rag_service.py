@@ -1,4 +1,4 @@
-﻿"""
+"""
 RAG 编排服务 — 文档摄入、检索、生成的全流程协调
 """
 
@@ -22,9 +22,11 @@ def _get_vectorstore():
     return get_vectorstore()
 
 
-def __reset_vectorstore():
+def _reset_vectorstore(delete_collection: bool = False):
+    """重置向量存储（delete_collection=True 时连集合一起删，重建索引用）"""
     from app.rag.vector_store import reset_vectorstore
-    _reset_vectorstore()
+
+    reset_vectorstore(delete_collection=delete_collection)
 
 
 def _compute_chunk_hash(text: str) -> str:
@@ -124,8 +126,8 @@ async def rebuild_index(db: AsyncSession) -> int:
     if not docs:
         return 0
 
-    # 重置向量存储
-    _reset_vectorstore()
+    # 重置向量存储（连同集合删除，避免旧向量/旧维度残留）
+    _reset_vectorstore(delete_collection=True)
     vectorstore = _get_vectorstore()
 
     # 重新摄入

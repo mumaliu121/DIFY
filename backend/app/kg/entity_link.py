@@ -85,15 +85,20 @@ def resolve_symptoms_to_targets(symptom_entities: List[Dict[str, Any]]) -> List[
     """
     症状 → 目标（病害/虫害）：走 HAS_SYMPTOM 关系反向查询。
     输入症状实体，输出关联的 Disease/Pest/PhysiologicalDisorder 节点。
+
+    注意：store 统一用 :Entity 标签 + n.label 存类型，
+    早期写法 `(t:Disease|Pest|...)` 在本体下永远匹配不到（死代码），这里按 label 判断。
     """
     ids = [s["id"] for s in symptom_entities]
     if not ids:
         return []
     return store.run_cypher(
         """
-        MATCH (t:Disease|Pest|PhysiologicalDisorder)-[:REL {type: 'HAS_SYMPTOM'}]->(s:Entity)
+        MATCH (t:Entity)-[r:REL]->(s:Entity)
         WHERE s.id IN $ids
-        RETURN t
+          AND r.type = 'HAS_SYMPTOM'
+          AND t.label IN ['Disease', 'Pest', 'PhysiologicalDisorder']
+        RETURN DISTINCT t
         """,
         ids=ids,
     )

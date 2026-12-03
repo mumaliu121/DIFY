@@ -14,6 +14,7 @@ from fastapi import APIRouter, Depends, Query, HTTPException
 from typing import Optional
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.config import settings
 from app.database import get_db
 from app.core.dependencies import get_current_user, get_admin_user
 from app.models.user import User
@@ -30,7 +31,7 @@ async def kg_health():
     """图谱可用性（Neo4j 是否连接 + 是否启用）"""
     available = await asyncio.to_thread(store.is_available)
     return KGHealthResponse(
-        enabled=True,
+        enabled=settings.KG_ENABLE,
         neo4j_available=available,
         message="ok" if available else "neo4j_unreachable: run `docker compose up -d neo4j`",
     )

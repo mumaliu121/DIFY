@@ -80,18 +80,42 @@ async def send_message(
     async def event_stream():
         full_response = ""
         sources = []
+        citation = {}
+        kg_subgraph = {}
+        meta = {}
 
         try:
             async for event in stream_rag_response(question_saved, history_saved):
-                if event["type"] == "token":
+                etype = event.get("type")
+
+                if etype == "token":
                     full_response += event["content"]
                     yield f"event: token\ndata: {json.dumps({'token': event['content']}, ensure_ascii=False)}\n\n"
 
-                elif event["type"] == "sources":
+                elif etype == "sources":
                     sources = event["sources"]
                     yield f"event: sources\ndata: {json.dumps({'sources': sources}, ensure_ascii=False)}\n\n"
 
-                elif event["type"] == "done":
+                # 图谱子图（GraphRAG）：此前被丢弃，前端拿不到可视化数据
+                elif etype == "kg_subgraph":
+                    kg_subgraph = event.get("subgraph") or {}
+                    payload = {
+                        "kg_context": event.get("kg_context", ""),
+                        "subgraph": kg_subgraph,
+                        "intent": event.get("intent"),
+                    }
+                    yield f"event: kg_subgraph\ndata: {json.dumps(payload, ensure_ascii=False)}\n\n"
+
+                # 引用校验（剂量/PHI 溯源）：此前被丢弃，前端校验面板永远为空
+                elif etype == "citation":
+                    citation = event.get("citation") or {}
+                    yield f"event: citation\ndata: {json.dumps({'citation': citation}, ensure_ascii=False)}\n\n"
+
+                elif etype == "answer_meta":
+                    meta = event.get("meta") or {}
+                    yield f"event: answer_meta\ndata: {json.dumps({'meta': meta}, ensure_ascii=False)}\n\n"
+
+                elif etype == "done":
                     # Persist assistant message in a SEPARATE session to guarantee commit
                     async with async_session_factory() as save_db:
                         assistant_msg = Message(
@@ -106,7 +130,13 @@ async def send_message(
                         await save_db.refresh(assistant_msg)
                         msg_id = assistant_msg.id
 
-                    yield f"event: done\ndata: {json.dumps({'message_id': msg_id, 'token_count': len(full_response)}, ensure_ascii=False)}\n\n"
+                    done_payload = {
+                        "message_id": msg_id,
+                        "token_count": len(full_response),
+                        "risk_level": meta.get("risk_level"),
+                        "citation_ok": citation.get("ok"),
+                    }
+                    yield f"event: done\ndata: {json.dumps(done_payload, ensure_ascii=False)}\n\n"
 
         except Exception as e:
             if full_response:

@@ -108,9 +108,21 @@ class BM25Index:
             self._built = True
             return
         # 中文按字符 bigram 化提升 BM25 对中文的匹配能力
-        tokenized = [self._tokenize(text) for text in self._corpus]
+        tokenized = [self._tokenize(self._with_title_boost(d.page_content)) for d in self._docs]
         self._bm25 = BM25Okapi(tokenized)
         self._built = True
+
+    @staticmethod
+    def _with_title_boost(text: str, repeat: int = 3) -> str:
+        """标题加权：示例文档很短且模板化，BM25 的长度归一化会让「正文更长的手册」
+        输给「只顺带提一句的短文档」。把首行标题重复几次参与分词，
+        让文件名/标题命中的文档排到前面（如 pest_late_blight 的「晚疫病防治手册」）。
+        """
+        lines = text.splitlines()
+        title = lines[0].lstrip("# ").strip() if lines else ""
+        if not title:
+            return text
+        return (title + "\n") * max(1, repeat) + text
 
     @staticmethod
     def _tokenize(text: str) -> List[str]:
@@ -172,18 +184,20 @@ def rrf_fuse(
     vector_hits: List[Tuple[Document, float]],
     bm25_hits: List[Tuple[int, float]],
     k: Optional[int] = None,
+    weights: Optional[Tuple[float, float]] = None,
 ) -> List[Tuple[Document, float]]:
-    """Reciprocal Rank Fusion：双路按 rank 融合。
+    """Reciprocal Rank Fusion：双路按 rank 融合（支持双路权重）。
 
-    score(d) = Σ 1/(k + rank)，rank 从 1 开始（各路独立计 rank）。
+    score(d) = w_vec/(k+rank_vec) + w_bm25/(k+rank_bm25)
     以 doc_id 为连接键对齐两路；返回 [(Document, fused_score)] 按融合分降序。
 
-    说明：
-      - 向量路给出 (Document, score)，取 Document 本身。
-      - BM25 路给出 (doc_index, score)，用 _bm25_index._docs[index] 取回 Document。
-      - 同一路内同一 doc_id 若重复命中，分数累加（取最高 rank 即可，简化为累加）。
+    权重说明：
+      - 远端语义嵌入是强信号，两路等权（1.0 / 1.0）；
+      - 本地哈希嵌入只是词面兜底，若等权会因「短文档余弦偏高」把
+        真正的手册类文档挤下去，因此本地模式下调低向量路权重。
     """
     k = k or settings.RRF_K
+    w_vec, w_bm25 = weights or (settings.RRF_VECTOR_WEIGHT, settings.RRF_BM25_WEIGHT)
 
     def _docid(doc: Document) -> str:
         return doc.metadata.get("doc_id") or doc.metadata.get("id") or str(id(doc))
@@ -196,7 +210,7 @@ def rrf_fuse(
         key = _docid(doc)
         if key not in fused:
             fused[key] = (doc, 0.0)
-        fused[key] = (doc, fused[key][1] + 1.0 / (k + rank))
+        fused[key] = (doc, fused[key][1] + w_vec / (k + rank))
 
     # BM25 路（按 index 取 Document）
     for rank, (idx, _score) in enumerate(bm25_hits, start=1):
@@ -206,9 +220,59 @@ def rrf_fuse(
         key = _docid(doc)
         if key not in fused:
             fused[key] = (doc, 0.0)
-        fused[key] = (doc, fused[key][1] + 1.0 / (k + rank))
+        fused[key] = (doc, fused[key][1] + w_bm25 / (k + rank))
 
     return sorted(fused.values(), key=lambda x: x[1], reverse=True)
+
+
+def _fusion_weights() -> Tuple[float, float]:
+    """按嵌入模式决定双路权重：本地哈希嵌入 → 向量路降权至 0.3"""
+    try:
+        from app.rag.embeddings import embedding_mode
+
+        if embedding_mode(resolve=False) == "local":
+            return (0.3, settings.RRF_BM25_WEIGHT)
+    except Exception:
+        pass
+    return (settings.RRF_VECTOR_WEIGHT, settings.RRF_BM25_WEIGHT)
+
+
+# 意图 → 应优先命中的文档类型（docs 入库时写在 metadata.doc_type）
+_INTENT_DOC_TYPES = {
+    "disease_pest": ("pest_disease",),
+    "water_fertilizer": ("water_fertilizer",),
+    "standard_policy": ("standard",),
+}
+
+# 类型先验的放大系数（只放大命中项，不惩罚其他类型，避免误伤）
+_DOC_TYPE_BOOST = 1.3
+
+
+def _apply_doc_type_prior(query: str, candidates: List[Tuple[Document, float]]):
+    """按问题意图给对应 doc_type 的文档加权。
+
+    背景：示例语料里「气象提醒」类短文档常顺带提一句病害名，
+    BM25 + 本地向量会把它跟真正的病虫害手册排到同一档；
+    用 metadata.doc_type 做类型先验，让手册类文档稳定靠前。
+    """
+    if not candidates:
+        return candidates
+    try:
+        from app.kg.intent import detect_intent
+
+        intent = detect_intent(query)
+    except Exception:
+        intent = None
+    types = _INTENT_DOC_TYPES.get(intent or "")
+    if not types:
+        return candidates
+
+    boosted = []
+    for doc, score in candidates:
+        dt = str((doc.metadata or {}).get("doc_type", ""))
+        boosted.append((doc, score * _DOC_TYPE_BOOST if dt in types else score))
+    boosted.sort(key=lambda x: x[1], reverse=True)
+    return boosted
 
 
 # ============================================================
@@ -335,10 +399,13 @@ async def hybrid_retrieve(
         )
 
     if settings.HYBRID_ENABLE and (vector_hits or bm25_hits):
-        fused = rrf_fuse(vector_hits, bm25_hits)
+        fused = rrf_fuse(vector_hits, bm25_hits, weights=_fusion_weights())
         candidates = fused
     else:
         candidates = vector_hits
+
+    # 类型先验：病害问题优先病虫害手册，水肥问题优先水肥文档
+    candidates = _apply_doc_type_prior(expanded, candidates)
 
     if use_reranker:
         candidates = await asyncio.to_thread(

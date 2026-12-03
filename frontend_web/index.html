@@ -1,0 +1,214 @@
+﻿<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>AgriGraph Copilot — 设施番茄知识图谱问答</title>
+<link rel="stylesheet" href="/static/style.css?v=4" />
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><text y='25' font-size='26'>🍅</text></svg>" />
+</head>
+<body>
+
+<header class="topbar">
+  <div class="brand">🍅 <b>AgriGraph Copilot</b> <span class="ver">v2.0.0</span></div>
+  <div class="chips" id="statusChips">
+    <span class="chip"><span class="dot"></span>连接中…</span>
+  </div>
+  <div class="user" id="userBox">
+    <button class="btn sm" id="btnOpenLogin">登录</button>
+  </div>
+</header>
+
+<div class="layout">
+  <aside class="rail">
+    <nav class="nav" id="nav">
+      <button data-view="chat" class="active">💬 智能问答</button>
+      <button data-view="graph">🕸 知识图谱</button>
+      <button data-view="kb">📚 知识库</button>
+    </nav>
+    <div class="rail-body" id="railBody"></div>
+    <div class="rail-foot" id="railFoot">
+      <div>后端 <span id="apiBaseLabel">同源</span></div>
+      <div>admin / 123456</div>
+    </div>
+  </aside>
+
+  <main>
+    <!-- ===================== 智能问答 ===================== -->
+    <section class="view active" id="view-chat">
+      <div class="chat-wrap">
+        <div class="chat-head">
+          <strong id="convTitle">新对话</strong>
+          <span class="tag" id="convTag">未开始</span>
+          <span class="spacer"></span>
+          <button class="btn sm ghost" id="btnNewConv">＋ 新建会话</button>
+          <button class="btn sm ghost" id="btnDelConv">删除</button>
+        </div>
+
+        <div class="chat-scroll" id="chatScroll">
+          <div class="empty" id="emptyState">
+            <div>
+              <h2>设施番茄农技助手</h2>
+              <div class="muted">混合检索（向量 + BM25 + RRF）→ 图谱子图（GraphRAG）→ 引用校验</div>
+              <div class="quick">
+                <button class="btn sm" data-q="番茄晚疫病用什么药？安全间隔期多久？">晚疫病用药</button>
+                <button class="btn sm" data-q="结果盛期如何施肥浇水？">结果盛期水肥</button>
+                <button class="btn sm" data-q="叶片发黄、叶背有白霉，是什么病？">症状识别</button>
+                <button class="btn sm" data-q="番茄轮作与定植密度有什么标准？">栽培标准</button>
+              </div>
+            </div>
+          </div>
+          <div id="messages"></div>
+        </div>
+
+        <div class="composer">
+          <div class="inner">
+            <textarea id="input" rows="1" placeholder="问点什么……（Enter 发送，Shift+Enter 换行）"></textarea>
+            <button class="btn primary" id="btnSend">发送</button>
+          </div>
+          <div class="hint" id="composerHint">检索与图谱不需要 LLM key；生成回答需要可用模型（当前可能返回 401 提示）</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===================== 知识图谱 ===================== -->
+    <section class="view" id="view-graph">
+      <div class="graph-layout">
+        <div class="graph-main">
+          <div class="graph-toolbar">
+            <label class="field">实体搜索
+              <input type="text" id="entQuery" placeholder="晚疫病 / 番茄" style="width:180px" />
+            </label>
+            <label class="field">类型
+              <select id="entLabel" style="width:130px"></select>
+            </label>
+            <button class="btn" id="btnSearchEnt">搜索</button>
+            <label class="field">跳数
+              <select id="hops" style="width:70px">
+                <option value="1">1</option>
+                <option value="2" selected>2</option>
+                <option value="3">3</option>
+              </select>
+            </label>
+            <button class="btn" id="btnSubgraph" disabled>取子图</button>
+            <span class="spacer"></span>
+            <label class="field">问题驱动
+              <input type="text" id="qQuery" placeholder="番茄晚疫病用什么药" style="width:200px" />
+            </label>
+            <label class="field">意图
+              <select id="qIntent" style="width:130px">
+                <option value="">自动</option>
+                <option value="disease_pest">病害虫害</option>
+                <option value="water_fertilizer">水肥管理</option>
+                <option value="standard_policy">标准规程</option>
+              </select>
+            </label>
+            <button class="btn primary" id="btnQueryKg">检索子图</button>
+          </div>
+
+          <div class="canvas-wrap">
+            <canvas id="kgCanvas"></canvas>
+            <div class="canvas-hint">拖拽平移 · 滚轮缩放 · 点击节点查看属性</div>
+          </div>
+        </div>
+
+        <aside class="graph-side">
+          <div class="card" style="padding:12px">
+            <div class="row"><strong>图谱统计</strong><span class="spacer"></span><span class="small muted" id="kgStatsAt"></span></div>
+            <div class="row" style="margin-top:8px;gap:18px">
+              <div><div class="small muted">实体</div><div id="statEnt" style="font-size:20px">—</div></div>
+              <div><div class="small muted">三元组</div><div id="statTri" style="font-size:20px">—</div></div>
+              <div><div class="small muted">子图</div><div id="statSub" style="font-size:20px">—</div></div>
+            </div>
+          </div>
+
+          <div style="margin-top:12px">
+            <div class="rail-title"><span>命中实体（点击选择）</span><span class="small" id="entCount"></span></div>
+            <div id="entResults" class="small muted">输入关键词后点击「搜索」</div>
+          </div>
+
+          <div style="margin-top:12px" id="nodeInfoWrap" hidden>
+            <div class="rail-title">节点详情</div>
+            <div class="card" id="nodeInfo" style="padding:10px;font-size:12.5px"></div>
+          </div>
+
+          <div style="margin-top:12px" id="ctxWrap" hidden>
+            <div class="rail-title">子图 → LLM 上下文</div>
+            <pre class="ctx" id="ctxPanel"></pre>
+          </div>
+
+          <div style="margin-top:12px">
+            <div class="rail-title">图例</div>
+            <div class="legend" id="legend"></div>
+          </div>
+        </aside>
+      </div>
+    </section>
+
+    <!-- ===================== 知识库 ===================== -->
+    <section class="view" id="view-kb">
+      <div class="page">
+        <h2>知识库</h2>
+        <div class="sub">文档摄入 → 分块 → 嵌入 → ChromaDB；「重建索引」会清空集合并重灌</div>
+
+        <div class="card" style="margin-bottom:14px">
+          <div class="row">
+            <label class="field">上传文档
+              <input type="file" id="fileInput" accept=".txt,.md,.pdf,.docx,.csv,.xlsx" />
+            </label>
+            <label class="field">作物
+              <select id="cropSel" style="width:110px">
+                <option value="番茄" selected>番茄</option>
+                <option value="大葱">大葱</option>
+                <option value="萝卜">萝卜</option>
+              </select>
+            </label>
+            <button class="btn" id="btnUpload">上传并摄入</button>
+            <span class="spacer"></span>
+            <button class="btn" id="btnReindex">重建索引</button>
+            <button class="btn" id="btnRefreshDocs">刷新列表</button>
+          </div>
+          <div class="small muted" id="kbStats" style="margin-top:10px"></div>
+        </div>
+
+        <div class="card" style="margin-bottom:14px">
+          <div class="row">
+            <input type="text" id="kbQuery" placeholder="混合检索调试：晚疫病 / 结果盛期施肥" style="flex:1;min-width:220px" />
+            <button class="btn" id="btnKbSearch">检索</button>
+          </div>
+          <div id="kbResults" style="margin-top:10px"></div>
+        </div>
+
+        <div class="card">
+          <div class="rail-title"><span>文档列表</span><span class="small" id="docCount"></span></div>
+          <div id="docTableWrap" class="small muted">加载中…</div>
+        </div>
+      </div>
+    </section>
+  </main>
+</div>
+
+<!-- 登录弹层 -->
+<div class="modal" id="loginModal">
+  <div class="box">
+    <h3>登录</h3>
+    <div class="small muted">默认管理员 admin / 123456</div>
+    <div class="row" style="margin-top:14px">
+      <input type="text" id="loginUser" value="admin" placeholder="用户名" style="flex:1" />
+    </div>
+    <div class="row">
+      <input type="password" id="loginPass" value="123456" placeholder="密码" style="flex:1" />
+    </div>
+    <div class="row" style="margin-top:16px">
+      <span class="small" id="loginErr" style="color:var(--red)"></span>
+      <span class="spacer"></span>
+      <button class="btn ghost" id="btnCloseLogin">取消</button>
+      <button class="btn primary" id="btnDoLogin">登录</button>
+    </div>
+  </div>
+</div>
+
+<div id="toast"></div>
+<script src="/static/app.js?v=4"></script>
+</body>
+</html>

@@ -17,7 +17,7 @@
 | 向量库 | ChromaDB | 保留原有，集合名 agri_kb |
 | 图数据库 | Neo4j 7 Community | Docker 部署 |
 | 检索 | ChromaDB + BM25 + BGE Reranker | 混合检索 |
-| 前端 | Streamlit | 替代 React |
+| 前端 | 原生 Web（`frontend_web/`，FastAPI 托管）+ Streamlit | 两套并存 |
 | 模型 | DeepSeek / 智谱 GLM / Qwen | OpenAI 兼容接口 |
 | 本地推理 | 无 | 仅外部 API |
 
@@ -99,6 +99,67 @@
 - **当前阻塞**：agnes 调用返回 `401 Invalid token`（raw HTTP + openai SDK 均复现，/models 也 401）——Agnes 账户余额 $0.00，平台对无余额/未开通请求统一报 "Invalid token"。需确认账户可访问模型后，AGNES_API_KEY 填入 `backend/.env`（gitignored，勿提交）即可
 - 真实 key 只存 `backend/.env`；`backend/.env.example` 仅放占位符 `AGNES_API_KEY=sk-xxx`
 
+## 非 LLM 链修复（2026-12-01）
+
+目标：让「Neo4j 图谱 + 知识库 + 混合检索 + SSE 事件」在没有可用 LLM key 的情况下也能跑通。
+
+- **图谱恢复**：项目容器 `agrigraph-neo4j`（bind `./neo4j-data`，密码 `your_password`）此前被 `docker ps` 里的 `neo4j-test`（bind `D:\neo4j\data`，密码 `password`）抢占 7474/7687 而退出。
+  - 处理：`docker stop neo4j-test` → `docker start agrigraph-neo4j`
+  - 现状：`/api/kg/stats` = 1258 实体 / **5361** 三元组（种子 5368，差 7 条是端点实体缺失被 `MATCH` 跳过）
+- **SQLite 迁移**：`knowledge_documents` 仍是电商版结构（只有 `product_category`），缺 `crop/growth_stage/doc_type` → `/api/kb/*` 全 500
+  - 新增 `scripts/migrate_db.py`（幂等 ALTER TABLE）；项目无 alembic.ini，`create_all` 不会补列
+- **嵌入离线兜底**：`app/rag/embeddings.py` 重写
+  - 远端走 OpenAI 兼容 `/embeddings`（不再依赖 `dashscope` SDK）；`EMBEDDING_PROVIDER=auto` 先探测，401 时自动回退**本地字符 n-gram 哈希嵌入**（dim=512，确定性、零依赖）
+  - 集合隔离：local 模式写 `agri_kb_local`，remote 写 `agri_kb`（维度不同，避免冲突；切换模式需重灌）
+  - 本地向量相关度不可与神经嵌入同尺度比较 → `retriever` 在 local 模式**不做 0.4 绝对阈值过滤**，按距离排序
+- **文档重灌**：`scripts/load_sample_data.py --reset-docs --skip-kg` → 57 篇入库，`agri_kb_local` 57 向量；`/api/kb/stats` 200（59 文档 = 57 农业 + 2 条旧电商遗留）
+- **混合检索调参**：`RRF_K` 60→20；新增 `RRF_VECTOR_WEIGHT/RRF_BM25_WEIGHT`，local 模式向量路自动降权 0.3；BM25 增加**标题加权**（首行重复 3 次参与分词），修正「短文档只提一句就排前面」
+- **接线修复（阶段 4 未落地部分）**
+  - `api/chat.py`：转发此前被丢弃的 `kg_subgraph` / `citation` / `answer_meta` 事件
+  - `rag/chain.py`：子图 dict 真正传给 `verify_citations`（原传 `None`，只查文档不查图谱）；事件顺序改为 sources→kg_subgraph→token→citation→answer_meta→done（LLM 失败时前端仍能看到检索结果）
+  - `rag/chain.py`：`SYSTEM_PROMPT` 的 JSON 示例花括号改为 `{{ }}`（原 `.format()` 会 KeyError，**即使 key 有效也会 500**）；新增 `parse_answer()` 解析 ```json 围栏/前后缀；JSON 模式缓冲解析后只推正文，纯文本模式保持真流式
+  - `kg/store.find_entities` label 大小写不敏感；`rag/citation` Pesticide 判断同改；`kg/entity_link.resolve_symptoms_to_targets` 修正 `(t:Disease|Pest)` 旧标签死代码
+  - 前端：`agrirag` 配色/中文图例按小写匹配；`pages/qa.py` 适配 `{ok,unverified,kg_refs}` 校验结构与子图/风险展示；`pages/graph.py` 修 `sub` 未定义 `NameError`、类型下拉改本体大写
+- **验证**：`backend/tests` 91 项全绿（新增 `test_wiring.py` / `test_stream_events.py` 共 17 项，含假 LLM 驱动的事件顺序与引用校验）；SSE 实测返回 sources(5) + kg_subgraph(120 节点/120 关系) + 可读的 401 提示
+- **仍然阻塞**：LLM 生成（agnes / dashscope key 均 401）。key 恢复后把 `EMBEDDING_PROVIDER=remote` 并 `--reset-docs` 重灌即可切回神经嵌入
+
+## Web 前端（2026-12-01，零构建）
+
+`frontend_web/` 是一个不依赖 npm / CDN 的单页应用，由 FastAPI 直接托管：
+
+```
+frontend_web/index.html   # 布局：顶栏状态芯片 / 左栏导航 / 三个视图
+frontend_web/style.css    # 深色主题
+frontend_web/app.js       # 交互逻辑（约 1k 行，原生 JS）
+frontend_web/ui_smoke_test.py  # 用 Edge headless + CDP 做的端到端 UI 自测（含截图）
+```
+
+- 挂载：`app/main.py` 末尾 `app.mount("/static", StaticFiles(...))` + `GET /` 返回 index.html（放在所有路由之后，不影响 `/api/*`）
+- 访问：**http://127.0.0.1:8000/**（Streamlit 仍在 8501，两套前端并存）
+- 功能
+  - 顶栏状态：API 版本 / 嵌入模式 / Neo4j / LLM provider（30s 轮询）
+  - 智能问答：会话列表与切换、SSE 流式渲染、引用文档、引用校验、图谱子图（可跳转图谱页）
+  - 知识图谱：实体搜索（复选）→ 子图、问题驱动子图、**手写 Canvas 力导向图**（拖拽平移 / 滚轮缩放 / 点选看属性 / 度数定半径）
+  - 知识库：上传、列表、删除、重建索引、混合检索调试
+- 自测：`& $PY frontend_web/ui_smoke_test.py`（登录 → 提问 → 切图谱 → 搜索 → 截图，落盘到 `docs/screenshots/`）
+  - 实测：0 个 JS 错误；问答 1.0s 拿到 sources(5) + 子图(120 节点)；图谱页 57 节点；知识库 59 行、检索 5 条
+
+## 运行方式（2026-12-01 实测）
+
+```powershell
+# 解释器（唯一装齐依赖的）
+$PY = 'D:\BaiduNetdiskDownload\软件\deepseek\resources\runtime\primary-runtime\dependencies\python\python.exe'
+# 后端
+cd backend; & $PY -m uvicorn app.main:app --host 127.0.0.1 --port 8000
+# 前端
+cd frontend_streamlit; & $PY -m streamlit run app.py --server.port 8501 --server.headless true
+# 依赖：fastapi/chromadb 1.5.9/langchain 1.5.2/langchain-openai 0.3.0/neo4j 6.4.1/streamlit 1.67/rank-bm25
+```
+
+- Docker CLI 不在 PATH：`C:\Users\lenovo\AppData\Local\Programs\DockerDesktop\resources\bin\docker.exe`
+- 单测：`cd backend; & $PY -m pytest tests -q`
+- Web 前端：**http://127.0.0.1:8000/**（FastAPI 托管 `frontend_web/`）；Streamlit：http://localhost:8501
+
 ## DVC 数据管理
 
 - `data/agri`（57 文档 + kg_seed + 评测集 + 同义词）由 DVC 跟踪，元文件：`data/agri.dvc`
@@ -114,20 +175,24 @@
 
 ## 本地环境备忘
 
-- 项目 venv 已损坏（指向不存在的 D:\dev\sdk\Python\Python310），系统 Python 3.8（无项目依赖）
-- 可用解释器：`D:\BaiduNetdiskDownload\软件\deepseek\resources\runtime\primary-runtime\dependencies\python\python.exe`（3.12.14，跑生成脚本用）
+- 项目 venv 依然不可用（`backend/venv` 指向不存在的 D:\dev\sdk\Python\Python310；`backend/.venv312` 只有 pytest）
+- **实际运行环境**：`D:\BaiduNetdiskDownload\软件\deepseek\resources\runtime\primary-runtime\dependencies\python\python.exe`（3.12.14，装齐 fastapi/chromadb 1.5.9/langchain 1.5.2/neo4j 6.4.1/streamlit 1.67/rank-bm25/openai）
 - git 路径：`D:\BaiduNetdiskDownload\软件\git\Git\cmd\git.exe`
 - DVC 路径：`D:\miniconda\Scripts\dvc.exe`
-- 运行单测需先重建 venv 或安装项目依赖到可用解释器
+- Docker CLI 未进 PATH：`C:\Users\lenovo\AppData\Local\Programs\DockerDesktop\resources\bin\docker.exe`
 
 ## 关键文件路径
 
 ```
-backend/app/config.py          # 全局配置（含 Neo4j、多模型路由）
-backend/app/rag/chain.py       # RAG 链（SYSTEM_PROMPT 已重写）
-backend/app/rag/retriever.py  # 向量检索（crop/growth_stage 过滤）
-backend/app/rag/vector_store.py # ChromaDB 单例（agri_kb 集合）
-backend/app/models/knowledge_document.py # 文档 ORM（crop 字段）
+backend/app/config.py          # 全局配置（含 Neo4j、多模型路由、嵌入/答案格式）
+backend/app/rag/chain.py       # RAG 链（SYSTEM_PROMPT、JSON 解析、SSE 事件顺序）
+backend/app/rag/embeddings.py  # 远端 OpenAI 兼容嵌入 + 本地哈希兜底
+backend/app/rag/retriever.py   # 向量检索（本地模式不做绝对阈值）
+backend/app/rag/hybrid.py      # 混合检索（加权 RRF + BM25 标题加权）
+backend/app/rag/vector_store.py # ChromaDB 单例（agri_kb / agri_kb_local）
+backend/app/kg/store.py        # Neo4j 存储（label 大小写不敏感查询）
+scripts/migrate_db.py          # SQLite 补列迁移（幂等）
+scripts/load_sample_data.py    # 数据加载器（--reset-docs 重灌）
 docker-compose.yml            # Neo4j 容器 + 网络
 data/agri/                    # 示例文档
 ```
@@ -141,11 +206,12 @@ data/agri/                    # 示例文档
 
 ## 注意事项
 
-1. 现有 `.env` 中 DASHSCOPE_API_KEY 保留（Qwen 默认 provider）
-2. DeepSeek/智谱 API Key 阶段 5 再填入
-3. Neo4j 默认密码 `your_password`，生产环境需修改
-4. ChromaDB 集合从 `ecommerce_kb` 改为 `agri_kb`，旧数据不兼容
-5. Streamlit 前端目录 `frontend_streamlit/` 尚未实现（阶段 6）
+1. 现有 `.env` 中 DASHSCOPE_API_KEY 保留（qwen provider 兜底）
+2. DeepSeek/智谱 API Key 尚未填入（provider 已注册，`configured:false`）
+3. Neo4j 默认密码 `your_password`，生产环境需修改；**注意端口被 `neo4j-test` 抢占的问题**（见「非 LLM 链修复」）
+4. ChromaDB 集合从 `ecommerce_kb` 改为 `agri_kb`；本地嵌入模式使用 `agri_kb_local`，旧数据不兼容
+5. Streamlit 前端已实现（`frontend_streamlit/`，8501 端口），旧 React 前端 `frontend/` 仅作历史保留
+6. SQLite 新增字段需跑 `scripts/migrate_db.py`（`create_all` 不会补列，项目无 alembic.ini）
 
 ## 工作约定
 

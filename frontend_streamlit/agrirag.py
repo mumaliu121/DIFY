@@ -219,14 +219,14 @@ def subgraph_to_plotly(subgraph: Dict[str, Any]) -> Optional[go.Figure]:
         x.append(math.cos(ang))
         y.append(math.sin(ang))
 
-    node_colors = [_LABEL_COLORS.get(l, "#607d8b") for l in labels]
+    node_colors = [_LABEL_COLORS.get(str(l).lower(), "#607d8b") for l in labels]
     node_size = [float(28 + 8 * min(deg.get(node_ids[i], 0), 6)) for i in range(n)]
 
     fig = go.Figure()
     fig.add_trace(go.Scatter(
         x=x, y=y, mode="markers",
         marker=dict(size=node_size, color=node_colors, line=dict(width=1, color="#fff")),
-        text=[f"{names[i]}<br>({labels[i]})" for i in range(n)],
+        text=[f"{names[i]}<br>({LABEL_CN.get(str(labels[i]).lower(), labels[i])})" for i in range(n)],
         hoverinfo="text",
         showlegend=False,
         name="实体",

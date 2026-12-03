@@ -105,12 +105,17 @@ class TestIntent:
 class TestGateway:
     """多模型网关路由（阶段 5）"""
 
-    def test_默认provider是qwen(self):
+    def test_默认provider已配置(self):
+        """默认 provider 由 .env 的 DEFAULT_LLM_PROVIDER 决定，不应写死。
+        校验：默认 provider 在网关里存在且被标记 is_default，且 qwen 仍注册可用。"""
         from app.llm import list_providers
+        from app.config import settings
         providers = list_providers()
         by_name = {p["provider"]: p for p in providers}
         assert "qwen" in by_name
-        assert by_name["qwen"]["is_default"] is True
+        default = settings.DEFAULT_LLM_PROVIDER
+        assert default in by_name
+        assert by_name[default]["is_default"] is True
 
     def test_各provider都有key配置或标记(self):
         from app.llm import list_providers

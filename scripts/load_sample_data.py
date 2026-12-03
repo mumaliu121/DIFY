@@ -66,10 +66,14 @@ def load_golden_set() -> int:
     return count
 
 
-def ingest_docs() -> int:
-    """将农业文档索引进 ChromaDB（复用现有 rag_service 管道）"""
+def ingest_docs(reset: bool = False) -> int:
+    """将农业文档索引进 ChromaDB（复用现有 rag_service 管道）
+
+    reset=True 时先清空向量集合与农业示例文档记录（幂等重灌）。
+    """
     sys.path.insert(0, str(BACKEND))
     import asyncio
+    from sqlalchemy import select
     from app.database import async_session_factory, init_db
     from app.models.knowledge_document import KnowledgeDocument
     from app.services.rag_service import ingest_document
@@ -78,10 +82,35 @@ def ingest_docs() -> int:
         await init_db()
         n = 0
         async with async_session_factory() as session:
+            if reset:
+                # 1) 清空向量集合（--- 会一并清掉人工上传文档的向量 ---）
+                from app.rag.vector_store import reset_vectorstore
+
+                reset_vectorstore(delete_collection=True)
+                print("[reset] 已删除 ChromaDB 集合，将全量重建")
+                # 2) 删除农业示例文档记录（crop=番茄）
+                rows = (
+                    await session.execute(
+                        select(KnowledgeDocument).where(KnowledgeDocument.crop == "番茄")
+                    )
+                ).scalars().all()
+                for row in rows:
+                    await session.delete(row)
+                await session.flush()
+                print(f"[reset] 已清理 {len(rows)} 条农业示例文档记录")
+
+            existing = {
+                f for (f,) in (await session.execute(select(KnowledgeDocument.filename))).all()
+            }
+
             for md in sorted(DOCS.glob("*.md")):
                 doc_type = infer_doc_type(md.name)
                 crop = infer_crop(md.name)
                 stage = infer_growth_stage(md.name)
+
+                if md.name in existing:
+                    print(f"[skip] {md.name} 已在库中")
+                    continue
 
                 # 创建文档记录
                 kb_doc = KnowledgeDocument(
@@ -114,7 +143,15 @@ def ingest_docs() -> int:
         return n
 
     total = asyncio.run(run())
-    print(f"[docs] ChromaDB 索引完成: {total} 篇")
+    print(f"[docs] ChromaDB 索引完成: 本次 {total} 篇")
+
+    # 汇总：集合名与向量条数
+    try:
+        from app.rag.vector_store import collection_count, collection_name
+
+        print(f"[docs] 集合 {collection_name()} 现有向量 {collection_count()} 条")
+    except Exception as exc:
+        print(f"[docs] 集合统计失败（不影响入库）: {exc}")
     return total
 
 
@@ -140,6 +177,11 @@ def main():
     parser.add_argument("--check-only", action="store_true", help="只校验评测集与种子数据")
     parser.add_argument("--skip-docs", action="store_true", help="跳过 ChromaDB 文档索引")
     parser.add_argument("--skip-kg", action="store_true", help="跳过 Neo4j 图谱入库")
+    parser.add_argument(
+        "--reset-docs",
+        action="store_true",
+        help="先清空向量集合与农业示例文档记录再重灌（会清掉人工上传文档的向量）",
+    )
     args = parser.parse_args()
 
     print("=" * 50)
@@ -155,9 +197,9 @@ def main():
 
     if not args.skip_docs:
         try:
-            ingest_docs()
+            ingest_docs(reset=args.reset_docs)
         except Exception as exc:
-            print(f"[docs] 索引失败（需后端环境与 DASHSCOPE_API_KEY）: {exc}")
+            print(f"[docs] 索引失败（需可用的 embedding 或 EMBEDDING_PROVIDER=local）: {exc}")
     if not args.skip_kg:
         try:
             seed_neo4j()

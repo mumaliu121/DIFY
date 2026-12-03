@@ -98,23 +98,38 @@ def _render_sources(sources: list):
 
 
 def _render_citation(citation: dict):
-    """渲染引用校验结果（阶段 4）"""
+    """渲染引用校验结果（阶段 4）：{ok, unverified:[{kind,value}], kg_refs:[...]}"""
     if not citation:
         return
-    status = citation.get("status") or citation.get("overall")
-    items = citation.get("items") or citation.get("claims") or []
-    with st.expander("✅ 引用校验（剂量 / PHI 溯源）", expanded=False):
-        if status:
-            st.caption(f"整体状态：{status}")
-        if items:
-            for it in items[:20]:
-                if isinstance(it, dict):
-                    val = it.get("value") or it.get("field")
-                    ok = it.get("verified") or it.get("status") in ("verified", "ok", True)
-                    mark = "✅" if ok else "⚠️"
-                    st.markdown(f"{mark} {it.get('type','')}: `{val}` — {it.get('source') or it.get('note') or ''}")
-        else:
-            st.markdown(json.dumps(citation, ensure_ascii=False, indent=2))
+    ok = citation.get("ok")
+    unverified = citation.get("unverified") or []
+    kg_refs = citation.get("kg_refs") or []
+
+    title = "✅ 引用校验（剂量 / PHI 溯源）" if ok else "⚠️ 引用校验（存在未溯源项）"
+    with st.expander(title, expanded=not ok):
+        if ok:
+            st.caption("答案中的剂量 / 安全间隔期均可在参考文档或图谱中找到出处。")
+        for u in unverified[:20]:
+            st.markdown(f"⚠️ `{u.get('kind')}` = `{u.get('value')}` — 未在文档或图谱中找到出处，请人工复核")
+        if kg_refs:
+            st.caption("图谱侧可溯源值：" + "、".join(str(x) for x in kg_refs[:20]))
+
+
+def _render_meta(meta: dict):
+    """风险等级 / 建议追问（来自 LLM 结构化输出）"""
+    if not meta:
+        return
+    risk = meta.get("risk_level")
+    follow = meta.get("follow_up") or []
+    cols = st.columns([1, 3])
+    if risk:
+        label = {"high": "🔴 高风险", "medium": "🟠 中风险", "low": "🟢 低风险"}.get(risk, risk)
+        cols[0].caption(f"风险等级：{label}")
+    if follow:
+        with cols[1]:
+            st.caption("建议追问：" + "；".join(str(x) for x in follow[:3]))
+    if meta.get("parsed") is False and meta.get("answer_format") == "json":
+        st.caption("（模型未按 JSON 输出，已按原文展示）")
 
 
 def _ask(question: str, crop: Optional[str]):
@@ -133,28 +148,41 @@ def _ask(question: str, crop: Optional[str]):
         buf = ""
         sources = []
         citation = None
+        meta = None
+        subgraph = {}
 
         for ev in agrirag.stream_question(question, conv_id):
             t = ev.get("type")
             if t == "token":
-                buf += ev.get("content", "")
+                buf += ev.get("content", "") or ev.get("token", "")
                 placeholder.markdown(buf or "...")
             elif t == "sources":
                 sources = ev.get("sources", [])
+            elif t == "kg_subgraph":
+                subgraph = ev.get("subgraph") or {}
             elif t == "citation":
                 citation = ev.get("citation")
+            elif t == "answer_meta":
+                meta = ev.get("meta")
             elif t == "done":
                 pass
             elif t == "error":
                 st.error(ev.get("error", "问答流出错"))
+                # 出错前已拿到的检索结果仍然展示（便于判断是检索问题还是 LLM 问题）
+                if sources:
+                    _render_sources(sources)
                 st.session_state["chat_history"].append(
                     {"role": "assistant", "content": buf, "sources": sources}
                 )
                 return
 
-        placeholder.markdown(buf)
+        placeholder.markdown(buf or "（无内容）")
+        _render_meta(meta)
         if sources:
             _render_sources(sources)
+        if subgraph:
+            with st.expander(f"🕸 图谱子图（{len(subgraph.get('nodes', []))} 节点）", expanded=False):
+                agrirag.render_subgraph(subgraph)
         if citation:
             _render_citation(citation)
 
