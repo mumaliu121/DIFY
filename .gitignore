@@ -24,9 +24,14 @@ neo4j-data/
 .dvc/cache
 .dvc/tmp
 
-# Environment
+# Environment / 密钥（务必不要提交）
 .env
+.env.*
 !.env.example
+*.pem
+*.key
+*.p12
+secrets.json
 
 # IDE
 .vscode/
